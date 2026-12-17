@@ -1638,7 +1638,7 @@ function heat(cv, M) {
 async function engineFor(key, m) {
   if (S.gpuFail) return null;
   if (S.gpus[key]) { S.gpus[key].reset(); return S.gpus[key]; }
-  const g = await makeGpuTTT(m, { chunk: 2048 });
+  const g = await makeGpuTTT(m, { chunk: 8192 });
   if (!g.ok) { S.gpuFail = g.why; engineBadge(); return null; }
   // the self-test: 600 tokens through the GPU and through the gated kernel; every loss must agree
   const r = FUSED.runner(m, { f32: true }), V = m.cfg.V, toks = Array.from({ length: 600 }, (_, i) => (i * 7919 + 13) % V), nx = toks.slice(1).concat([-1]);
@@ -1667,7 +1667,8 @@ function kvWindow(kind, budget) {
   return Math.floor(8 * (1 << 20) / (2 * d * 4));
 }
 async function startLive() {
-  stopLive();
+  const prev = S.live; stopLive();
+  if (prev && prev.pumping) await prev.pumping.catch(() => {});   // the GPU finishes the chunk it holds before a new stream
   const kind = $('lvStream').value, N = +$('lvLen').value, budget = $('lvBudget').value;
   const tm = model(kind + '-ttt'), am = model(kind + '-attn'), win = kvWindow(kind, budget);
   const live = S.live = { kind, n: 0, t0: performance.now(), on: true, pts: { kv: [], tt: [] }, acc: { tt: [], kv: [], fr: [] }, marks: [], frames: 0, win };
@@ -1680,7 +1681,7 @@ async function startLive() {
   if (kind === 'needle') { live.seq = TASKS.needle((Math.random() * 1e9) >>> 0, N); live.ids = live.seq.ids; live.N = live.ids.length; }
   else { live.fr = FUSED.runner(model('rules-frozen'), { f32: true }); live.rng = NN.rng32((Math.random() * 1e9) >>> 0); live.rule = null; live.N = N; live.hits = { tt: [], kv: [], fr: [] }; }
   for (const id of ['kvAns', 'ttAns']) $(id).textContent = kind === 'needle' ? 'waiting for the question' : 'answering every pair';
-  requestAnimationFrame(() => frame(live));
+  live.pumping = pump(live); requestAnimationFrame(() => draw(live));
 }
 function stopLive() { if (S.live) S.live.on = false; $('lvGo').textContent = 'Start the stream'; }
 // the rules stream, drawn as it goes: a new rule every 64 pairs, every answer changed
@@ -1698,48 +1699,62 @@ function rulesChunk(live, n) {
   return out;
 }
 const roll = (a) => { const s = a.slice(-32); return s.length ? s.filter(Boolean).length / s.length : 0; };
-async function frame(live) {
-  if (!live.on || S.live !== live) return;
-  // the chunk adapts so each frame takes about 14 ms: the page stays at 60 frames a second while it streams
-  const ft0 = performance.now(), size = 2 * Math.round((live.chunk ??= 256) / 2), chunk = live.kind === 'needle' ? Math.min(live.N - live.n, size) : size;
-  const toks = live.kind === 'needle' ? live.ids.slice(live.n, live.n + chunk) : rulesChunk(live, chunk);
-  const last = live.kind === 'needle' && live.n + toks.length === live.N, ask = (i) => (live.kind === 'rules' ? i % 2 === 0 : last && i === toks.length - 1);
-  // the KV side: every key and value kept, up to its window; attention is computed wherever an answer is asked for
-  let kvLogits = null, ttLogits = null;
-  toks.forEach((t, i) => { const lg = live.kv.step(t, ask(i)); if (!lg) return; if (live.kind === 'rules') live.hits.kv.push(FUSED.top(lg) === toks[i + 1]); else kvLogits = lg; });
-  // the TTT side: the same tokens, one gradient step on its own weights per token
-  if (live.gpu) {
-    const r = await live.gpu.run(toks, toks.map((_, i) => (i + 1 < toks.length ? toks[i + 1] : -1)));
-    if (live.kind === 'rules') for (let i = 0; i < toks.length; i += 2) live.hits.tt.push(r.out[6 * i + 1] === 1);
-    if (last) ttLogits = r.logits;
-  } else toks.forEach((t, i) => { const lg = live.cpu.step(t, ask(i)); if (!lg) return; if (live.kind === 'rules') live.hits.tt.push(FUSED.top(lg) === toks[i + 1]); else ttLogits = lg; });
-  if (live.kind === 'rules') toks.forEach((t, i) => { const lg = live.fr.step(t, i % 2 === 0); if (lg) live.hits.fr.push(FUSED.top(lg) === toks[i + 1]); });
-  if (!live.on || S.live !== live) return;
-  const spent = performance.now() - ft0; live.chunk = Math.max(32, Math.min(4096, spent < 10 ? live.chunk * 1.25 : spent > 18 ? live.chunk * 0.8 : live.chunk));
-  live.n += toks.length; live.frames++;
-  const kvB = live.kv.bytes(), secs = (performance.now() - live.t0) / 1000, d = model(live.kind + '-attn').cfg.d, cached = live.kv.cached();
-  live.pts.kv.push([live.n, kvB]); live.pts.tt.push([live.n, live.ttBytes]);
-  $('kvMem').textContent = fmtB(kvB); $('ttMem').textContent = fmtB(live.ttBytes);
+// the pump: reads the stream chunk after chunk, as fast as the GPU and the CPU allow; it never waits for a frame
+async function pump(live) {
+  while (live.on && S.live === live && !live.done) {
+    const c0 = performance.now(), size = 2 * Math.round(Math.min(live.gpu ? live.gpu.maxN : 8192, live.chunk ??= 1024) / 2), chunk = live.kind === 'needle' ? Math.min(live.N - live.n, size) : size;
+    const toks = live.kind === 'needle' ? live.ids.slice(live.n, live.n + chunk) : rulesChunk(live, chunk);
+    const last = live.kind === 'needle' && live.n + toks.length === live.N, ask = (i) => (live.kind === 'rules' ? i % 2 === 0 : last && i === toks.length - 1);
+    // the KV side: every key and value kept, up to its window; attention is computed wherever an answer is asked for
+    let kvLogits = null, ttLogits = null;
+    toks.forEach((t, i) => { const lg = live.kv.step(t, ask(i)); if (!lg) return; if (live.kind === 'rules') live.hits.kv.push(FUSED.top(lg) === toks[i + 1]); else kvLogits = lg; });
+    // the TTT side: the same tokens, one gradient step on its own weights per token
+    if (live.gpu) {
+      const r = await live.gpu.run(toks, toks.map((_, i) => (i + 1 < toks.length ? toks[i + 1] : -1)));
+      if (live.kind === 'rules') for (let i = 0; i < toks.length; i += 2) live.hits.tt.push(r.out[6 * i + 1] === 1);
+      if (last) ttLogits = r.logits;
+    } else toks.forEach((t, i) => { const lg = live.cpu.step(t, ask(i)); if (!lg) return; if (live.kind === 'rules') live.hits.tt.push(FUSED.top(lg) === toks[i + 1]); else ttLogits = lg; });
+    if (live.kind === 'rules') toks.forEach((t, i) => { const lg = live.fr.step(t, i % 2 === 0); if (lg) live.hits.fr.push(FUSED.top(lg) === toks[i + 1]); });
+    if (!live.on || S.live !== live) return;
+    live.n += toks.length; live.chunks = (live.chunks || 0) + 1;
+    // a chunk aims at about 100 ms: a GPU round trip has a fixed cost, and the page keeps drawing while the GPU works
+    const spent = performance.now() - c0; live.chunk = Math.max(256, Math.min(8192, spent < 80 ? live.chunk * 1.3 : spent > 160 ? live.chunk * 0.75 : live.chunk));
+    const kvB = live.kv.bytes(); live.kvB = kvB;
+    const push = (a, p) => { a.push(p); if (a.length > 600) a.splice(0, a.length, ...a.filter((_, i) => i % 2 === 0 || i === a.length - 1)); };
+    push(live.pts.kv, [live.n, kvB]); push(live.pts.tt, [live.n, live.ttBytes]);
+    if (live.kind === 'rules') for (const k of ['tt', 'kv', 'fr']) { push(live.acc[k], [live.n, roll(live.hits[k])]); if (live.hits[k].length > 4096) live.hits[k].splice(0, 2048); }
+    if (live.chunks % 4 === 1) live.fast = live.gpu ? await live.gpu.readState() : live.cpu.fast();
+    if (last) { live.answer = { kvLogits, ttLogits }; live.done = true; }
+    if (live.kind === 'rules' && live.n >= live.N) live.done = true;
+    await new Promise((r) => setTimeout(r, 0));
+  }
+}
+// the drawing: every animation frame, from whatever the pump has read so far
+function draw(live) {
+  if (S.live !== live) return;
+  live.frames++;
+  const secs = (performance.now() - live.t0) / 1000, d = model(live.kind + '-attn').cfg.d, cached = live.kv ? live.kv.cached() : 0, kvB = live.kvB || 0;
+  $('kvMem').textContent = fmtB(kvB); $('ttMem').textContent = fmtB(live.ttBytes || 0);
   $('kvStat').innerHTML = `${fmtN(live.n)} tokens read · ${fmtN(cached)} keys and values kept${Number.isFinite(live.win) ? ` (room for ${fmtN(live.win)})` : ''}<br>each answer reads ${fmtN(cached * 2 * d)} cached numbers`;
   $('ttStat').innerHTML = `${fmtN(live.n)} tokens read · ${fmtN(live.n)} gradient steps on itself<br>${fmtN(live.n / Math.max(secs, 1e-3))} tokens a second · ${fmtN(live.frames / Math.max(secs, 1e-3))} frames a second · its state never grows`;
   if (live.kind === 'rules') {
-    for (const k of ['tt', 'kv', 'fr']) live.acc[k].push([live.n, roll(live.hits[k])]);
     $('kvAns').innerHTML = `right on the last 32 answers: <b>${pc(roll(live.hits.kv))}</b>`;
     $('ttAns').innerHTML = `right on the last 32 answers: <b class="ok">${pc(roll(live.hits.tt))}</b> · the same layer frozen: ${pc(roll(live.hits.fr))}`;
     chart($('lvChart'), [{ pts: live.acc.fr, color: '#6b7a88', dash: [5, 4], label: 'frozen' }, { pts: live.acc.kv, color: '#ffcf6a', label: 'KV-cache' }, { pts: live.acc.tt, color: '#49e8c8', label: 'TTT' }], { ymax: 1, yfmt: pc, marks: live.marks, xlab: (x) => `${fmtN(x)} tokens · gold line: a new rule` });
-  } else chart($('lvChart'), [{ pts: live.pts.kv, color: '#ffcf6a', label: 'KV-cache ' + fmtB(kvB) }, { pts: live.pts.tt, color: '#49e8c8', label: 'TTT ' + fmtB(live.ttBytes) }], { yfmt: fmtB, xlab: (x) => `${fmtN(x)} tokens read` });
-  if (live.frames % 6 === 1) { const f = live.gpu ? await live.gpu.readState() : live.cpu.fast(); heat($('ttHeat'), f.M1); }
-  if (last) {
+  } else chart($('lvChart'), [{ pts: live.pts.kv, color: '#ffcf6a', label: 'KV-cache ' + fmtB(kvB) }, { pts: live.pts.tt, color: '#49e8c8', label: 'TTT ' + fmtB(live.ttBytes || 0) }], { yfmt: fmtB, xlab: (x) => `${fmtN(x)} tokens read` });
+  if (live.fast && live.fast !== live.drawnFast) { heat($('ttHeat'), live.fast.M1); live.drawnFast = live.fast; }
+  if (live.answer) {
     const nd = TASKS.NEEDLE, want = live.seq.targets[0][1], name = (t) => (t >= nd.NF + nd.NK && t < nd.NF + nd.NK + nd.NV ? 'value ' + (t - nd.NF - nd.NK) : 'a token that is not a value');
-    const tA = FUSED.top(ttLogits), kA = FUSED.top(kvLogits), gone = Number.isFinite(live.win) && live.N - live.seq.at > live.win;
+    const tA = FUSED.top(live.answer.ttLogits), kA = FUSED.top(live.answer.kvLogits), gone = Number.isFinite(live.win) && live.N - live.seq.at > live.win;
     $('ttAns').innerHTML = `asked for key ${live.seq.key}, hidden at token ${fmtN(live.seq.at)} · answered ${name(tA)}: <b class="${tA === want ? 'ok' : 'no'}">${tA === want ? 'right' : 'wrong'}</b>`;
     $('kvAns').innerHTML = `asked for key ${live.seq.key} · answered ${name(kA)}: <b class="${kA === want ? 'ok' : 'no'}">${kA === want ? 'right' : 'wrong'}</b>${gone ? ' · the needle had been evicted from its cache' : ''}`;
     $('lvOut').innerHTML = `${fmtN(live.N)} tokens in ${secs.toFixed(1)} s. The KV-cache ended at <b>${fmtB(kvB)}</b>; the TTT layer stayed at <b>${fmtB(live.ttBytes)}</b>. Press Start for a new haystack.`;
     stopLive(); return;
   }
-  if (live.kind === 'rules' && live.n >= live.N) { stopLive(); $('lvOut').textContent = `${fmtN(live.n)} tokens read under ${live.marks.length + 1} rules.`; return; }
+  if (live.done) { stopLive(); $('lvOut').textContent = `${fmtN(live.n)} tokens read under ${live.marks.length + 1} rules.`; return; }
+  if (!live.on) return;
   $('lvOut').textContent = live.kind === 'needle' ? `Reading the haystack: ${pc(live.n / live.N)}. One key and its value are hidden in it; the question comes at the end.` : 'Reading the rule stream. At each gold line the rule changes and every answer with it.';
-  requestAnimationFrame(() => frame(live));
+  requestAnimationFrame(() => draw(live));
 }
 
 // ---- your data ------------------------------------------------------------------------------------------------------
@@ -1755,7 +1770,7 @@ async function ownRead() {
   const ceT = [], ceF = [], win = Math.max(100, Math.floor(ids.length / 120)), ptsT = [], ptsF = [], t0 = performance.now();
   let n = 0, k = 0;
   const step = async () => {
-    const end = Math.min(ids.length - 1, n + 2048), toks = ids.slice(n, end), nx = ids.slice(n + 1, end + 1);
+    const end = Math.min(ids.length - 1, n + (gpu ? gpu.maxN : 2048)), toks = ids.slice(n, end), nx = ids.slice(n + 1, end + 1);
     if (gpu) { const r = await gpu.run(toks, nx); for (let i = 0; i < toks.length; i++) ceT.push(r.out[6 * i]); }
     else toks.forEach((t, i) => ceT.push(ceOf(cpu.step(t, true), nx[i])));
     toks.forEach((t, i) => ceF.push(ceOf(fr.step(t, true), nx[i])));
@@ -1799,7 +1814,7 @@ const CREDITS = ['Powered by the Konomi architecture, created by Thomas Frumkin.
 function exportBundle() {
   const snap = OWN.snap;
   return { format: 'live-weights-export/1', made: new Date().toISOString(), by: 'Live Weights · github.com/sjgant80-hub/live-weights', credits: CREDITS,
-    model: TTT.toJSON(ownModel()), fast: snap ? { M1: b64f(snap.M1), M2: b64f(snap.M2), S1: b64f(snap.S1), S2: b64f(snap.S2), hist: b64f(snap.hist), filled: snap.filled } : null,
+    model: TTT.toJSON(ownModel()), fast: snap ? { M1: b64f(snap.M1), M2: b64f(snap.M2), S1: b64f(snap.S1), S2: b64f(snap.S2), hist: b64f(snap.hist), filled: snap.filled, recent: [...snap.recent] } : null,
     read: OWN.read, outerSteps: OWN.trained, vocab: 'printable ASCII 32-126 → 0-94, newline → 95, any other character → 96' };
 }
 function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
@@ -1819,7 +1834,7 @@ ${SOURCES}
 const args = process.argv.slice(2), opt = (k) => { const i = args.indexOf(k); return i < 0 ? null : args[i + 1]; };
 const unb = (s) => { const b = Buffer.from(s, 'base64'); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
 const bundle = JSON.parse(readFileSync(args[0], 'utf8')), m = TTT.fromJSON(bundle.model);
-const f = bundle.fast, r = FUSED.runner(m, { f32: true, from: f ? { M1: unb(f.M1), M2: unb(f.M2), S1: unb(f.S1), S2: unb(f.S2), hist: unb(f.hist), filled: f.filled } : undefined });
+const f = bundle.fast, r = FUSED.runner(m, { f32: true, from: f ? { M1: unb(f.M1), M2: unb(f.M2), S1: unb(f.S1), S2: unb(f.S2), hist: unb(f.hist), filled: f.filled, recent: Int32Array.from(f.recent || []) } : undefined });
 const ce = (lg, t) => { let mx = -Infinity; for (const x of lg) mx = Math.max(mx, x); let z = 0; for (const x of lg) z += Math.exp(x - mx); return Math.log(z) + mx - lg[t]; };
 if (args[1] && !args[1].startsWith('--')) {
   const ids = TASKS.encode(readFileSync(args[1], 'utf8')), tenth = Math.max(1, Math.floor(ids.length / 10)); let s = 0;
@@ -1827,7 +1842,7 @@ if (args[1] && !args[1].startsWith('--')) {
 }
 const n = +(opt('--write') || 0);
 if (n > 0) { const rng = NN.rng32(Date.now() >>> 0), out = []; let tok = 95; for (let i = 0; i < n; i++) { const lg = r.step(tok, true); let mx = -Infinity; for (const x of lg) mx = Math.max(mx, x); const p = Array.from(lg, (x) => Math.exp((x - mx) / 0.8)); let u = rng() * p.reduce((a, b) => a + b, 0); tok = 0; while (u > p[tok] && tok < p.length - 1) { u -= p[tok]; tok++; } out.push(tok); } console.log(TASKS.decode(out)); }
-if (opt('--save')) { const sn = r.snapshot(), b = (a) => Buffer.from(new Uint8Array(Float32Array.from(a).buffer)).toString('base64'); bundle.fast = { M1: b(sn.M1), M2: b(sn.M2), S1: b(sn.S1), S2: b(sn.S2), hist: b(sn.hist), filled: sn.filled }; writeFileSync(opt('--save'), JSON.stringify(bundle)); console.log('saved', opt('--save')); }
+if (opt('--save')) { const sn = r.snapshot(), b = (a) => Buffer.from(new Uint8Array(Float32Array.from(a).buffer)).toString('base64'); bundle.fast = { M1: b(sn.M1), M2: b(sn.M2), S1: b(sn.S1), S2: b(sn.S2), hist: b(sn.hist), filled: sn.filled, recent: [...sn.recent] }; writeFileSync(opt('--save'), JSON.stringify(bundle)); console.log('saved', opt('--save')); }
 `;
 }
 function ownRunner() { download('live-weights-runner.mjs', runnerFile(), 'text/javascript'); $('ownOut').textContent = 'Saved the offline runner: node live-weights-runner.mjs live-weights-model.json more.txt --write 300. No network, no packages.'; }
@@ -1844,7 +1859,7 @@ async function ownLoad(file) {
     if (j.format !== 'live-weights-export/1') throw new Error('it is not a Live Weights export');
     const m = TTT.fromJSON(j.model); if (!m) throw new Error('its weights did not load');
     OWN.model = m; OWN.trained = j.outerSteps || 0; OWN.read = j.read || null;
-    OWN.snap = j.fast ? { M1: unb64f(j.fast.M1), M2: unb64f(j.fast.M2), S1: unb64f(j.fast.S1), S2: unb64f(j.fast.S2), hist: unb64f(j.fast.hist), filled: j.fast.filled } : null;
+    OWN.snap = j.fast ? { M1: unb64f(j.fast.M1), M2: unb64f(j.fast.M2), S1: unb64f(j.fast.S1), S2: unb64f(j.fast.S2), hist: unb64f(j.fast.hist), filled: j.fast.filled, recent: Int32Array.from(j.fast.recent || []) } : null;
     $('ownOut').textContent = `Loaded ${file.name}: ${OWN.trained} outer steps, ${OWN.read ? fmtN(OWN.read.chars) + ' characters read before' : 'no reading carried'}. Read more, write, or export again.`;
   } catch (e) { $('ownOut').textContent = `That file did not load: ${e.message}.`; }
 }

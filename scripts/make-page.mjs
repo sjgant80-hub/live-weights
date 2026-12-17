@@ -62,7 +62,9 @@ export function build(root = '.') {
 }
 
 const escText = (s) => String(s ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-let runs = 0;
+let runs = 0, lastBuild = null;
+// the page script's own handles from the last bake (its export and runner builders, the inlined kernels), for the tests
+export const pageBuild = () => lastBuild;
 // bake(html, root) → the html with what the page script renders written into it
 export async function bake(html, root = '.') {
   const made = new Map(), binds = new Map();
@@ -91,6 +93,7 @@ export async function bake(html, root = '.') {
     const code = html.slice(html.indexOf('<script type="module">') + 22, html.lastIndexOf('</script>'));
     await import('data:text/javascript;base64,' + Buffer.from(`${code}\n// bake ${++runs}`).toString('base64'));
     await g.__build.ready;
+    lastBuild = g.__build;
   } finally {
     g.document = keep.document; g.window = keep.window; g.fetch = keep.fetch;
     try { if (keep.ls) Object.defineProperty(g, 'localStorage', keep.ls); else delete g.localStorage; } catch { /* leave it */ }
