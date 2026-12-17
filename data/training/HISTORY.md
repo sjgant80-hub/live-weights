@@ -33,6 +33,9 @@ Training seeds are `seed × 10^7 + step × batch + i`, all below 10^9; the seale
   Development check in Node (seeds 1.5·10^9, 100 streams): long 100/100 at 256, 1,024, 4,096, 16,384 and 32,768 tokens
   (its step-300 checkpoint: 99/100 at 65,536, 28/40 at 131,072, 16/40 at 262,144); short 100 at 4,096, 84 at 16,384,
   **47 at 32,768**. The training draws for this round are numpy streams (default_rng(31)), not the sealed generator.
+  Round 3's sealed run (seeds 4·10^9): 32,768 tokens **100%** (T6 pass), ablation on the same streams: round 2's weights
+  30.5%, short 44.5%, long 100%; 131,072 tokens 89%, 262,144 tokens 56%. Secondary frozen check on round 2's own sealed
+  streams (seeds 3·10^9): 200/200 at 16,384 and 200/200 at 32,768 (round 2's weights: 106 and 56).
 
 ## needle-attn, rules-attn (the KV-cache baseline)
 - **Round 1** · unit-normalised q and k like the TTT layer. Named cause of its 45%: with a fixed 1/√d scale its attention
