@@ -37,8 +37,24 @@ max ↔ min, the maths functions, and every witness operator) over `src/tape.mjs
 the gradient through the inner gradient step, leaves 0 surviving mutants, and every exported function survives the
 hostile-input battery.
 
+## Round 2: one claim added, registered before round 2's sealed run
+
+Round 1's sealed run (seeds from 2,000,000,000; kept as `data/run-r1.json`) passed T1–T4 and found the needle only 20%
+of the time at 16,384 tokens, a red kept on the page. The named cause, measured before this round: at 16,384 tokens the
+needle is missed even when the key is asked 64 to 1,024 tokens after it (3 of 11), so it is not the needle fading on
+its way to the question. Thousands of filler writes have already filled the fast weights when the needle arrives, and
+its write does not land. Round 2 changes the training, not the bars: the TTT haystack model is trained further with
+every haystack starting from the state left after reading 0 to 32,768 filler tokens first.
+
+Round 2's sealed run draws every stream from seeds at 3,000,000,000 and above, so no number is judged on a stream that
+round 1's run, or anything before it, has seen. T1–T4 are judged again on it, with the same bars, and one claim is added:
+
+**T5 · The long needle.** As T2, at haystacks of 16,384 tokens (200 streams): with the KV-cache holding at least as
+many parameters and the same state memory, the TTT layer answers right at least 50% of the time, and at least 3× as
+often as the KV-cache.
+
 ## Measured, not claimed
 
 The KV-cache with no memory limit on the needle (it keeps everything, so it is expected to find it); the needle at
-16,384 tokens; the needle at five fixed depths; the frozen layer on the needle; bits per character on held-out text,
+32,768 tokens; the needle at five fixed depths; the frozen layer on the needle; bits per character on held-out text,
 TTT against the same weights frozen; the equal-memory KV-cache on the rule change.

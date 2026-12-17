@@ -8,7 +8,18 @@ Training seeds are `seed × 10^7 + step × batch + i`, all below 10^9; the seale
   100% at 256 tokens, 92% at 1,024, **22% at 4,096 (red)**. Named cause: filler tokens still wrote with η≈0.003, only 10×
   below the needle (0.029); nothing in ≤96-token haystacks pushed filler writes to zero, so thousands of them wash it out.
 - **Round 2** · +700 steps from round 1, haystacks log-uniform 24–512 tokens (seed 2). Development check: **92% at
-  4,096**, 100% at 1,024; filler η fell to ≈0.001. This is the sealed model.
+  4,096**, 100% at 1,024; filler η fell to ≈0.001. This was round 1's sealed model. Round 1's sealed run: 88% at 4,096,
+  but **20% at 16,384 (red)**.
+- **Round 3** · +600 steps from round 2 (seed 9), each haystack started from the state left after reading 0–32,768
+  filler tokens first (log-uniform; read by the fused kernel with the current weights, the outer gradient starting at
+  the haystack). Named cause it fixes, measured on the round-2 model before training: at 16,384 tokens the needle was
+  missed even when asked 64–1,024 tokens after it (3 of 11), so it was not decay on the way to the question. Thousands
+  of filler writes had already filled the fast weights when the needle arrived, and its write did not land. Development
+  check (seeds 1.5·10^9): 1,024 tokens 100/100, 4,096 99/100, **16,384 64/100** (round 2: 16/100), 32,768 32/100
+  (round 2: 14/100). Filler η halved again (1.17e-3 → 5.65e-4); every needle placed within 4,096 tokens of the question
+  was found (by distance: 2^9–2^11 tokens 24/24). The misses left are needles 8–16k tokens before the question (22/43):
+  the needle wearing away under the filler after it, which no ≤512-token training haystack puts a cost on. That
+  is the next cause. This is round 2's sealed model.
 
 ## needle-attn, rules-attn (the KV-cache baseline)
 - **Round 1** · unit-normalised q and k like the TTT layer. Named cause of its 45%: with a fixed 1/√d scale its attention
