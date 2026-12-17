@@ -184,6 +184,12 @@ function draw(live) {
   requestAnimationFrame(() => draw(live));
 }
 
+// ---- the fleet: state memory for many streams, from the sealed models' own shapes ------------------------------------
+function fleet() {
+  const n = Math.max(1, Math.floor(+$('fleetStreams').value || 0)), t = Math.max(1, Math.floor(+$('fleetTokens').value || 0));
+  const kv = n * FUSED.stateBytes(model('needle-attn'), t), tt = n * FUSED.stateBytes(model('needle-ttt'), t);
+  $('fleetOut').innerHTML = `${fmtN(n)} streams of ${fmtN(t)} tokens: the KV-cache holds <b>${fmtB(kv)}</b> of keys and values; the TTT layer holds <b>${fmtB(tt)}</b> of fast weights, ${fmtN(kv / tt)}× less. At this width; the ratio grows with every token.`;
+}
 // ---- your data ------------------------------------------------------------------------------------------------------
 const ownModel = () => OWN.model || (OWN.model = model('text-ttt'));
 async function ownRead() {
@@ -298,6 +304,7 @@ const ready = (async () => {
   $('lvGo').addEventListener('click', () => (S.live && S.live.on ? stopLive() : startLive()));
   $('lvReset').addEventListener('click', () => { stopLive(); S.live = null; for (const id of ['kvAns', 'ttAns']) $(id).textContent = 'waiting for the question'; $('kvMem').textContent = '0 B'; $('ttMem').textContent = '0 B'; chart($('lvChart'), []); $('lvOut').textContent = 'Reset. Press Start for a new stream.'; });
   for (const id of ['lvStream', 'lvLen', 'lvBudget']) $(id).addEventListener('change', () => { if (S.live && S.live.on) startLive(); });
+  $('fleetGo').addEventListener('click', fleet);
   $('ownRead').addEventListener('click', ownRead);
   $('ownTrain').addEventListener('click', ownTrain);
   $('ownExport').addEventListener('click', ownExport);

@@ -48,8 +48,31 @@
   <p><b>For the COO.</b> One file to deploy, one command to run. Adapting to a changed process happens in the stream itself, not in a quarterly retraining project.</p>
   <p><b>For the CTO and CISO.</b> Nothing leaves the tab: no network call carries your text, no key, no account. The kernels are mutation-gated with arithmetic operators, so a sign flip or a swapped operator in the gradient code fails the build. The export is plain JSON.</p>
   <p><b>For the teams.</b> Data teams get a fast-weight memory they can inspect (the heat map is the actual weights). Engineers get a reference kernel in plain JavaScript and its WGSL twin, with the test that holds them equal.</p>
+  <div class="glass" id="fleetGlass"><h3>Memory for your fleet</h3><p class="hint">How many streams, how long each: the state memory each model needs, worked out from the sealed models' own shapes.</p>
+    <div class="row"><label for="fleetStreams">streams<input id="fleetStreams" type="number" min="1" step="1" value="1000" inputmode="numeric"></label><label for="fleetTokens">tokens per stream<input id="fleetTokens" type="number" min="1" step="1" value="1000000" inputmode="numeric"></label><button id="fleetGo" class="btn primary" type="button">Work it out</button></div>
+    <p class="out" id="fleetOut" aria-live="polite">Press Work it out.</p></div>
   <p><b>Support and ownership.</b> Supplied by AI Native Solutions. MIT licence, holder Simon Gant: you own your copy and your weights.</p>
   <p><b>Risks, answered.</b> Exact recall is where a KV-cache with no memory limit is strong: in the sealed run it finds the needle 100% of the time at 1,024 tokens and 59% at 4,096, holding every key and value. The TTT layer is the choice when memory is fixed and the stream is long; past 16,384 tokens its recall of one needle falls to 20%, and the sealed table says so.</p>
+</div></details>
+
+<details class="honest wide" id="cto"><summary>For the CTO: deploy it, test it, where the data goes, who supports it</summary><div class="in">
+  <p><b>Deploy.</b> The page is one HTML file with every kernel inlined; host it anywhere, or open it from disk. The exported model is one JSON file; the offline runner is one Node script with no packages: <code>node live-weights-runner.mjs model.json your.txt --write 300 --save next.json</code>.</p>
+  <p><b>Where the data goes.</b> Nowhere. Reading, training and export all run in this tab: WebGPU and a Web Worker on your machine. The page loads its own files and makes no other request: its code holds no fetch, beacon or socket, and its service worker fetches and caches only the page's own files, for offline use.</p>
+  <p><b>How it is tested.</b> On every push, GitHub runs every test, checks no sealed file changed, and re-runs two mutation gates from scratch: witness on all seven gated files, and the arithmetic gate on all five kernels. A surviving mutant fails the build. The GPU kernel is checked against the gated kernel each time the page loads.</p>
+  <p><b>Support and ownership.</b> Supplied and supported by AI Native Solutions. MIT licence, holder Simon Gant: the code, the weights you export and everything they learn are yours.</p>
+</div></details>
+
+<details class="honest wide" id="baselines"><summary>The baselines, and how they were made fair</summary><div class="in">
+  <p><b>The KV-cache.</b> A standard attention layer: raw queries and keys scaled by 1/√d, an ALiBi recency bias with a learned slope (started at the standard 1/256), a feed-forward block sized so it holds at least as many trained parameters (12,612 each), trained with no memory limit on the same streams.</p>
+  <p><b>Two fixes to it, made before the seal.</b> A first version normalised its keys like the TTT layer, which capped its attention scores and held it to 45%; a second had no positions and could not prefer a new rule over an old one. Both were fixed, and it reaches 100% on its training haystacks.</p>
+  <p><b>Equal memory.</b> In T2 the KV-cache keeps as many tokens as fit in the TTT state's floats: 64. The table also shows it with no limit, holding every key and value.</p>
+  <p><b>Frozen.</b> The TTT layer with its inner step switched off, trained the same way. It sits at chance on the needle and on the rules, as it must. Every training round is written up in data/training/HISTORY.md.</p>
+</div></details>
+
+<details class="honest wide" id="repro"><summary>Reproduce it</summary><div class="in">
+  <p><code>git clone https://github.com/sjgant80-hub/live-weights && cd live-weights</code>, then <code>node --test test/*.test.mjs</code> (every test, the page build, the house standard) and <code>node scripts/seal.mjs --check</code> (nothing sealed has changed). Node 22 or later, no packages.</p>
+  <p><code>node scripts/sealed-run.mjs --out mine.json</code> re-makes the sealed run from the sealed models and seeds: every number on this page, a few minutes on a laptop. <code>node scripts/deep-gate.mjs</code> re-runs the arithmetic mutation gate.</p>
+  <p><code>node scripts/train.mjs needle ttt</code> trains a model from scratch with the outer loop through every inner step; data/training/HISTORY.md gives the steps and seeds of each sealed model.</p>
 </div></details>
 
 <details class="honest wide" id="paper"><summary>The white paper</summary><div class="in">
