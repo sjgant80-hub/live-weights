@@ -1,0 +1,44 @@
+# Live Weights: the claims, registered before the sealed run
+
+This file is committed, with the seal (`SEAL.json`), before the sealed run is made. The verdicts are worked out by
+`src/claims.mjs` from the recorded run (`data/run.json`), and the bars in that file are the bars below. A claim that
+fails stays on the page, failed, in red. No bar is moved after the run.
+
+The sealed run draws every stream from seeds at 2,000,000,000 and above. Training never drew a seed above 100,000,000;
+the development run used seeds from 1,500,000,000. The models are the files in `data/models/`, hashed into the seal.
+
+## The models
+
+- **TTT**: the test-time-training layer. Hidden state: a two-layer tanh network M (d→h→d). On every token, one gradient
+  step on its own loss ‖M(k)−v‖², with a per-token step size η, momentum β and forgetting α (Titans-style).
+- **Frozen**: the same layer with the inner step switched off, trained separately the same way.
+- **KV-cache**: a standard attention layer that keeps every token's key and value, raw (unnormalised) queries and keys
+  scaled by 1/√d, an ALiBi recency bias with a learned slope, and a feed-forward block sized so it has at least as many
+  trained parameters as the TTT layer. It is trained with no memory limit. "Equal memory" gives it a window of exactly as many tokens
+  as fit in the TTT state's floats (4·d·h / 2d = 64 tokens at d = h = 32); "no limit" lets it keep everything.
+
+## The claims
+
+**T1 · Memory.** The TTT state is the same number of bytes at 1,000 and at 1,000,000 tokens read; the KV-cache (no
+limit) at 1,000,000 tokens is at least 500× its size at 1,000. Measured from the runners' own Float32 buffers.
+
+**T2 · The needle.** One key and its value hidden at a uniformly random place in a haystack of filler; at the end the
+key is asked. On haystacks of 1,024 and 4,096 tokens (200 streams each), with the KV-cache holding at least as many
+parameters and the same state memory, the TTT layer answers right at least 50% of the time at each length, and at
+least 3× as often as the KV-cache.
+
+**T3 · The rule changes.** Streams of 60 pairs (a, R(a)) under a random rule R; at pair 30 the rule is replaced by
+one in which every answer changes (400 streams). The TTT layer's pre-shift level is its mean accuracy over pairs
+20–29. Within 12 pairs after the shift it is back to at least 80% of that level (and stays there for 5 pairs running),
+and from that pair to the end of the stream it beats the frozen baseline's accuracy by at least 0.3 at every pair.
+
+**T4 · The double-backprop kernel.** The arithmetic mutation gate (`scripts/deep-gate.mjs`: + ↔ −, × ↔ ÷, += ↔ −=,
+max ↔ min, the maths functions, and every witness operator) over `src/tape.mjs` and `src/ttt.mjs`, the code that takes
+the gradient through the inner gradient step, leaves 0 surviving mutants, and every exported function survives the
+hostile-input battery.
+
+## Measured, not claimed
+
+The KV-cache with no memory limit on the needle (it keeps everything, so it is expected to find it); the needle at
+16,384 tokens; the needle at five fixed depths; the frozen layer on the needle; bits per character on held-out text,
+TTT against the same weights frozen; the equal-memory KV-cache on the rule change.

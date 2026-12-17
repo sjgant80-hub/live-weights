@@ -1,0 +1,22 @@
+step 1 loss 5.1756 acc 0.007 norm 0.649 4s
+step 25 loss 5.0496 acc 0.013 norm 0.703 53s
+step 50 loss 4.4660 acc 0.080 norm 0.818 70s
+step 75 loss 3.5065 acc 0.172 norm 0.661 88s
+step 100 loss 2.9830 acc 0.246 norm 0.488 105s
+step 125 loss 2.6963 acc 0.284 norm 0.519 123s
+step 150 loss 2.5830 acc 0.301 norm 0.513 141s
+step 175 loss 2.5099 acc 0.319 norm 0.503 156s
+step 200 loss 2.4586 acc 0.329 norm 0.722 172s
+step 225 loss 2.4334 acc 0.334 norm 1.287 189s
+step 250 loss 2.4197 acc 0.338 norm 0.517 210s
+step 275 loss 2.3531 acc 0.351 norm 0.469 236s
+step 300 loss 2.3253 acc 0.351 norm 0.689 260s
+step 325 loss 2.3326 acc 0.354 norm 0.731 286s
+step 350 loss 2.2852 acc 0.359 norm 0.571 310s
+step 375 loss 2.2867 acc 0.359 norm 0.496 337s
+step 400 loss 2.2877 acc 0.358 norm 0.518 372s
+step 425 loss 2.3091 acc 0.353 norm 0.483 400s
+step 450 loss 2.3072 acc 0.353 norm 0.548 421s
+step 475 loss 2.2893 acc 0.359 norm 0.487 444s
+step 500 loss 2.2769 acc 0.363 norm 0.502 470s
+wrote out/text-ttt.json

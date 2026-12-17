@@ -1,0 +1,37 @@
+# How each model was trained, round by round
+
+Every round below changed what the outer loop trains on or what the baseline is, and each says the named cause it fixed.
+Training seeds are `seed × 10^7 + step × batch + i`, all below 10^9; the sealed run draws from 2·10^9.
+
+## needle-ttt (the TTT layer, haystack)
+- **Round 1** · 1,500 steps, haystacks of 24–96 tokens, 1–3 pairs (seed 1). Development check: the single needle was found
+  100% at 256 tokens, 92% at 1,024, **22% at 4,096 (red)**. Named cause: filler tokens still wrote with η≈0.003, only 10×
+  below the needle (0.029); nothing in ≤96-token haystacks pushed filler writes to zero, so thousands of them wash it out.
+- **Round 2** · +700 steps from round 1, haystacks log-uniform 24–512 tokens (seed 2). Development check: **92% at
+  4,096**, 100% at 1,024; filler η fell to ≈0.001. This is the sealed model.
+
+## needle-attn, rules-attn (the KV-cache baseline)
+- **Round 1** · unit-normalised q and k like the TTT layer. Named cause of its 45%: with a fixed 1/√d scale its attention
+  logits were capped at ±0.18, so it could not sharpen onto one key. A standard transformer does not normalise them.
+- **Round 2** · raw q·k/√d: 100% on its training haystacks. On the rule stream it sat at 52%: with no position
+  information it cannot prefer the new rule's pairs over the old one's.
+- **Round 3** · ALiBi recency bias with a learned slope, started at the standard single-head 2^-8 (a first try started
+  at e^-3 = 0.05/token and buried distant needles). 1,200 steps (needle) and 1,000 steps (rules): the sealed models.
+  Trained with no memory limit; at least as many parameters as the TTT layer (12,612 each at d = h = 32).
+
+## needle-frozen, rules-frozen
+The TTT layer with the inner step switched off, trained 300 steps each: they stay at chance on both tasks, as they must.
+
+## rules-ttt
+1,200 steps, 40 pairs, the rule replaced at a random pair from 8 to 32 (seed 5).
+
+## text-ttt (your data)
+- **Round 1** · 500 steps on 64-character windows of 24 public-domain books, 32 wide, memory 32×64. On 12,000 held-out
+  characters it read **worse than the same weights frozen (4.06 vs 3.41 bits per character)**: it helped for the first
+  256 characters, then the fast weights drifted. Named cause: trained only at depth ≤ 64, the forgetting gate stayed ~1e-4.
+  (A first attempt at 48 wide ran at 14 s per step on this CPU, 4.7 hours for the run, and was stopped: 32 wide.)
+- **Round 2** · +300 steps, windows 64–512. Ahead up to ~1,000 characters, still drifting past it (3.71 vs 3.37).
+- **Round 3** · +300 steps, each window started from the state after a 0–4,096-character prefix read by the fused kernel
+  (the outer gradient truncated at the window). Ahead through 4,096; behind past 8,000.
+- **Round 4** · +200 steps, prefixes up to 16,384 characters. On 20,000 held-out characters: **3.328 vs 3.425 frozen,
+  ahead in every 4,000-character stretch and improving as it reads**. This is the sealed model.

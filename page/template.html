@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Live Weights · a model that rewrites its own weights on every token</title>
+<meta name="description" content="Test-time training in your browser: a layer that takes a gradient step on its own weights on every token, at constant memory, on WebGPU. Feed it your own text, watch it adapt, export the adapted weights.">
+<meta name="theme-color" content="#02070c">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+/*HOUSE_CSS*/
+/*PAGE_CSS*/
+</style>
+</head>
+<body>
+<a class="skip" href="#glass">Skip to the split screen</a>
+<header class="hero" id="top">
+  <canvas id="crystal" role="img" aria-label="A crystal of 32 faces. Each lit face is one of this build's sealed claims: cyan when it passed, red when it failed, gold while it is still being sealed."></canvas>
+  <div class="hero-shade"></div>
+  <div class="wrap">
+    <p class="eyebrow">AI Native Solutions · Live Weights</p>
+    <h1>Weights that <em>learn while they read.</em></h1>
+    <p class="sub">On every token, this layer takes a gradient step on its own hidden network. Its memory is the same size at token ten and token ten million. On your GPU, in this tab.</p>
+    <div class="glass split" id="glass">
+      <div class="row ctl">
+        <label for="lvStream">Stream<select id="lvStream"><option value="needle">A haystack with one needle</option><option value="rules">A rule-set that changes</option></select></label>
+        <label for="lvLen">Length<select id="lvLen"><option value="65536">65,536 tokens</option><option value="4096">4,096 tokens</option><option value="1048576">1,048,576 tokens</option></select></label>
+        <label for="lvBudget">KV-cache budget<select id="lvBudget"><option value="8">8 MB, then it evicts</option><option value="eq">the TTT state's size</option><option value="inf">no limit: it grows</option></select></label>
+        <button id="lvGo" class="btn primary" type="button">Start the stream</button>
+        <button id="lvReset" class="btn ghost" type="button">Reset</button>
+        <span class="badge" id="lvEngine">engine: checking</span>
+      </div>
+      <div class="two panes">
+        <div class="box pane kv"><h4>Transformer · KV-cache</h4><div class="big" id="kvMem">0 B</div><div class="mini" id="kvStat">keeps every key and value it reads</div><div class="answer" id="kvAns">waiting for the question</div></div>
+        <div class="box pane tt"><h4>TTT layer · weights rewritten every token</h4><div class="big" id="ttMem">0 B</div><div class="mini" id="ttStat">keeps one small network, and trains it</div><div class="answer" id="ttAns">waiting for the question</div><canvas id="ttHeat" width="256" height="64" aria-label="The fast weights of the TTT layer, drawn live: each pixel is one weight, changing as it learns."></canvas></div>
+      </div>
+      <canvas id="lvChart" width="1000" height="220" role="img" aria-label="State memory against tokens read: the KV-cache line climbs, the TTT line stays flat."></canvas>
+      <p class="out" id="lvOut" aria-live="polite">Press Start. Tokens stream into both models; the memory graph draws as they read.</p>
+    </div>
+  </div>
+  <p class="facet" id="facet" aria-live="polite">Sealing now.</p>
+</header>
+<main id="main">
+
+<section class="pad" id="result">
+  <div class="wrap">
+    <p class="kline reveal">The sealed run</p>
+    <h2 class="claim reveal">Claims first. <b>Then one run.</b></h2>
+    <div class="stats" id="receipts">Sealing now.</div>
+  </div>
+</section>
+
+<section class="pad alt" id="own">
+  <div class="wrap">
+    <p class="kline reveal">Your data</p>
+    <h2 class="claim reveal">Feed it <b>your stream.</b></h2>
+    <div class="glass" id="ownGlass">
+      <h3>Read your text, adapt, export</h3>
+      <p class="hint">Paste or drop any text: logs, tickets, a manual, a codebase. The layer reads it character by character and rewrites its fast weights as it goes.</p>
+      <textarea id="ownText" spellcheck="false" aria-label="Your text"></textarea>
+      <div class="row">
+        <label for="ownFile">or a file<input id="ownFile" type="file" accept=".txt,.md,.csv,.json,.log,.js,.mjs,.py,.html,.xml,.yaml,.yml,text/*"></label>
+        <button id="ownRead" class="btn primary" type="button">Read it live</button>
+        <label for="ownSteps">outer steps<select id="ownSteps"><option value="40">40</option><option value="120">120</option><option value="400">400</option></select></label>
+        <button id="ownTrain" class="btn ghost" type="button">Train the slow weights on it too</button>
+      </div>
+      <div class="two">
+        <div class="box"><h4>Bits per character, as it reads</h4><canvas id="ownChart" width="600" height="220" role="img" aria-label="Loss on your text as the layer reads it: test-time training against the same weights frozen."></canvas><div class="key"><span><i style="background:#49e8c8"></i>TTT, learning as it reads</span><span><i style="background:#6b7a88"></i>the same weights, frozen</span></div></div>
+        <div class="box"><h4>What it learned</h4><div class="kv2" id="ownStats">Nothing read yet.</div><pre id="ownGen"></pre></div>
+      </div>
+      <div class="row">
+        <button id="ownGenBtn" class="btn ghost" type="button">Write 300 characters from it</button>
+        <button id="ownExport" class="btn primary" type="button">Export the adapted weights</button>
+        <button id="ownRunner" class="btn ghost" type="button">Download the offline runner</button>
+        <label for="ownLoad">load an exported model<input id="ownLoad" type="file" accept=".json,application/json"></label>
+      </div>
+      <p class="out" id="ownOut" aria-live="polite">Paste text or pick a file, then press Read it live. Nothing leaves this tab.</p>
+    </div>
+  </div>
+</section>
+
+<section class="pad" id="claims">
+  <div class="wrap">
+    <p class="kline reveal">The claims, written down before the run</p>
+    <h2 class="claim reveal">Four claims. <b>Each ruled on in your browser.</b></h2>
+    <div class="stack reveal" id="claimStack">Sealing now.</div>
+    <div class="row" style="margin-top:20px"><button id="rejudge" class="btn ghost" type="button">Judge the sealed run again, here</button><span class="out" id="rejudgeOut" aria-live="polite"></span></div>
+  </div>
+</section>
+
+<section class="pad alt" id="learn">
+  <div class="wrap">
+    <p class="kline reveal">Start here · how it works · the blueprint</p>
+    <h2 class="claim reveal">Everything <b>one click deep.</b></h2>
+    /*EXPLAINERS*/
+  </div>
+</section>
+
+</main>
+<footer>
+  <div class="wrap frow">
+    <div><div class="brand">Live Weights</div><div class="fnote">Built by Kar · MIT licence (holder Simon Gant) · supplied by <a href="https://www.ai-nativesolutions.com">AI Native Solutions</a> · <a href="https://github.com/sjgant80-hub/live-weights">source</a><br>Powered by the Konomi architecture, created by Thomas Frumkin.<br>DSI (Distributed Synthetic Intelligence) and GEP by Gary W. Floyd, Lumiea Systems Research Division — ThunderStruck Service LLC.</div></div>
+    <div class="taglist"><span>›</span> Weights that learn while they read.<br><span>›</span> Every number re-judged in your browser.</div>
+  </div>
+</footer>
+<script type="module">
+/*KERNELS*/
+
+/*SOURCES*/
+
+const DATA = /*DATA*/;
+
+/*APP*/
+</script>
+</body>
+</html>

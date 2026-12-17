@@ -1,0 +1,69 @@
+<details class="honest wide" id="start"><summary>Start here: use it in four steps</summary><div class="in">
+  <p><b>1 · Watch the split screen.</b> It starts on its own. Tokens stream into two models at once: a transformer that keeps every key and value (left), and the TTT layer that keeps one small network and trains it (right). The graph is state memory against tokens read.</p>
+  <p><b>2 · Change the stream.</b> Pick the haystack (one key and its value hidden in up to a million tokens, asked for at the end) or the rule-set (pairs under a rule that changes every 64 pairs). Pick the KV-cache's memory budget: 8 MB, the TTT layer's own size, or no limit.</p>
+  <p><b>3 · Feed it your stream.</b> Under "Your data", paste text or pick a file and press <b>Read it live</b>. The layer reads it one character at a time and takes a gradient step on its fast weights after each. The chart shows bits per character falling as it learns your text, against the same weights frozen.</p>
+  <p><b>4 · Keep what it learned.</b> <b>Train the slow weights on it too</b> runs the outer loop on your text in a background thread. <b>Export the adapted weights</b> saves one JSON file: the slow weights and the fast weights it built reading your text. <b>Download the offline runner</b> saves a Node script that loads that file and keeps reading, scoring and writing on your own machine.</p>
+</div></details>
+
+<details class="honest wide" id="how"><summary>How it works: one token, traced</summary><div class="in">
+  <div class="diagram"><svg viewBox="0 0 960 330" role="img" aria-labelledby="dgT"><title id="dgT">One token through the TTT layer: embed, mix the last tokens into k, v, q and three gates; the inner loss on the fast network; its gradient; the momentum and forgetting step; the read with q; the head. The outer loop backpropagates through all of it.</title>
+    <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#49e8c8"/></marker></defs>
+    <g font-family="JetBrains Mono, monospace" font-size="12.5" fill="#cfd8e0">
+      <rect x="10" y="40" width="120" height="54" rx="10" fill="#07121d" stroke="#1d3141"/><text x="70" y="63" text-anchor="middle">token t</text><text x="70" y="81" text-anchor="middle" fill="#6b7a88">+ the last S</text>
+      <rect x="170" y="40" width="150" height="54" rx="10" fill="#07121d" stroke="#1d3141"/><text x="245" y="63" text-anchor="middle">k, v, q</text><text x="245" y="81" text-anchor="middle" fill="#6b7a88">η, α, β gates</text>
+      <rect x="360" y="20" width="230" height="94" rx="10" fill="#07121d" stroke="#49e8c8"/><text x="475" y="44" text-anchor="middle" fill="#49e8c8">inner loss ‖M(k) − v‖²</text><text x="475" y="66" text-anchor="middle">∇ = its gradient on M</text><text x="475" y="88" text-anchor="middle">S ← βS − η∇</text><text x="475" y="106" text-anchor="middle">M ← (1 − α)M + S</text>
+      <rect x="630" y="40" width="140" height="54" rx="10" fill="#07121d" stroke="#1d3141"/><text x="700" y="63" text-anchor="middle">read M(q)</text><text x="700" y="81" text-anchor="middle" fill="#6b7a88">+ the embedding</text>
+      <rect x="810" y="40" width="140" height="54" rx="10" fill="#07121d" stroke="#1d3141"/><text x="880" y="63" text-anchor="middle">next token</text><text x="880" y="81" text-anchor="middle" fill="#6b7a88">probabilities</text>
+      <path d="M130 67H166M320 67H356M590 67H626M770 67H806" stroke="#49e8c8" stroke-width="2" marker-end="url(#ar)"/>
+      <path d="M475 114V160" stroke="#ffcf6a" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#ar)"/>
+      <rect x="330" y="164" width="290" height="44" rx="10" fill="#07121d" stroke="#ffcf6a"/><text x="475" y="191" text-anchor="middle" fill="#ffcf6a">M carries on to token t + 1</text>
+      <path d="M880 94V250H40V100" stroke="#ff6b6b" stroke-width="1.6" stroke-dasharray="3 4" fill="none" marker-end="url(#ar)"/>
+      <text x="460" y="270" text-anchor="middle" fill="#ff6b6b">outer loop: the loss on the answers, backpropagated through every inner step</text>
+      <text x="460" y="290" text-anchor="middle" fill="#ff6b6b">(a gradient of a gradient: second derivatives of tanh, products of k and v)</text>
+      <text x="460" y="318" text-anchor="middle" fill="#6b7a88">M is d×h then h×d with tanh between: 32×32 here, 4,096 floats with its momentum. It is the whole memory.</text>
+    </g></svg></div>
+  <p><b>The hidden state is a network, not a cache.</b> A transformer remembers by keeping every key and value it has read. This layer remembers by training: its state M is a small two-layer network, and each token is one training example for it.</p>
+  <p><b>Each token writes, then reads.</b> The token and the S tokens before it are mixed into a key k, a value v and a query q, and three gates. M takes one gradient step to map k to v (step size η, momentum β, forgetting α, all chosen by the token itself). Then M is read with q and the answer goes to the head.</p>
+  <p><b>The outer loop learns how to learn.</b> The slow weights (the mixing, the gates, M's starting point, the head) are trained by backpropagating the answer loss through every one of those inner steps. That is double backprop. The tape in <code>src/tape.mjs</code> writes every backward rule in its own ops, so a gradient it takes can be differentiated again.</p>
+  <p><b>Traced from the sealed run.</b> <span id="traceEta">The trace is made with the sealed run.</span> The sealed tables below show the result at 1,024 to 16,384 tokens.</p>
+</div></details>
+
+<details class="honest wide" id="blueprint"><summary>The blueprint, organ by organ</summary><div class="in">
+  <p><b>src/nn.mjs</b>: the matrix multiply and AdamW, forked from platonic-stitch, where they were mutation-gated; gated again here. <b>src/tape.mjs</b>: reverse-mode autodiff whose backward rules are its own ops, so it differentiates its own gradients. <b>src/ttt.mjs</b>: the three models (TTT, frozen, and a KV-cache attention layer with ALiBi recency bias and at least as many parameters), the outer gradient, training, export.</p>
+  <p><b>src/fused.mjs</b>: the live path, the same arithmetic as flat loops with no tape, held equal to the tape to 1e-11 by its tests. <b>page/gpu.js</b>: that step in WGSL, one dispatch per chunk of tokens, the fast weights resident on the GPU; on load it must agree with the gated kernel on 600 tokens or the page uses the gated kernel.</p>
+  <p><b>src/tasks.mjs</b>: the seeded streams (haystack, rules, text). <b>src/claims.mjs</b>: the four claims and their bars, ruled on in your browser. <b>scripts/deep-gate.mjs</b>: the arithmetic mutation gate. <b>scripts/train.mjs</b>: the outer loop over worker threads. <b>scripts/sealed-run.mjs</b>: the sealed run.</p>
+  <p class="credits">Powered by the Konomi architecture, created by Thomas Frumkin. DSI (Distributed Synthetic Intelligence) and GEP by Gary W. Floyd, Lumiea Systems Research Division — ThunderStruck Service LLC.</p>
+  <p>Built on the estate's house standard: the claims sealed before the run, every kernel mutation-gated, every number re-judged on this page. Source: <a href="https://github.com/sjgant80-hub/live-weights">github.com/sjgant80-hub/live-weights</a>.</p>
+</div></details>
+
+<details class="honest wide" id="adopt"><summary>What it does for your business, and how you roll it out</summary><div class="in">
+  <p><b>Streams that never end.</b> Support queues, logs, sensor feeds, trading tapes, chat history. A KV-cache model's memory and cost per token grow with every token it keeps; this layer's stay fixed. It keeps learning the stream instead of storing it.</p>
+  <p><b>Adapts on the spot.</b> When the rules of the stream change (a new product, a new fraud pattern, a new codebase convention), the fast weights move with it inside the same pass, with no retraining job and no redeploy.</p>
+  <p><b>Roll-out in three moves.</b> Read a sample of your own stream on this page and see the loss fall. Train the slow weights on it and export. Run the exported file with the offline runner inside your own network, on your own machines.</p>
+</div></details>
+
+<details class="honest wide" id="brochure"><summary>The brochure: for the board, finance, operations and security</summary><div class="in">
+  <p><b>For the CEO.</b> A model that keeps learning from your own live data, owned outright: weights in a file you hold, a runner with no dependencies, no third party in the loop.</p>
+  <p><b>For the CFO.</b> Memory is the cost of long context. A KV-cache at this width holds 256 bytes per token: 256 MB at a million tokens, per stream. The TTT layer holds 16,640 bytes at any length. The sealed run measures both, byte for byte.</p>
+  <p><b>For the COO.</b> One file to deploy, one command to run. Adapting to a changed process happens in the stream itself, not in a quarterly retraining project.</p>
+  <p><b>For the CTO and CISO.</b> Nothing leaves the tab: no network call carries your text, no key, no account. The kernels are mutation-gated with arithmetic operators, so a sign flip or a swapped operator in the gradient code fails the build. The export is plain JSON.</p>
+  <p><b>For the teams.</b> Data teams get a fast-weight memory they can inspect (the heat map is the actual weights). Engineers get a reference kernel in plain JavaScript and its WGSL twin, with the test that holds them equal.</p>
+  <p><b>Support and ownership.</b> Supplied by AI Native Solutions. MIT licence, holder Simon Gant: you own your copy and your weights.</p>
+  <p><b>Risks, answered.</b> Exact recall of one fact among millions is where a full KV-cache is strongest, and the sealed table shows it: with no memory limit it finds the needle too, at a memory cost that grows without end. The TTT layer is the choice when memory is fixed and the stream is long.</p>
+</div></details>
+
+<details class="honest wide" id="paper"><summary>The white paper</summary><div class="in">
+  <p><b>Problem.</b> Attention's memory is its cache: O(n) bytes for n tokens, and O(n) work per answer. Long or endless streams turn that into the dominant cost and, past a budget, into forgetting by eviction.</p>
+  <p><b>Method.</b> Test-time training (Sun et al., "Learning to (Learn at Test Time)", 2024) replaces the cache with a small network trained online by a self-supervised loss; Titans (Behrouz et al., 2025) adds data-dependent step size, momentum and forgetting. This build implements that layer with a two-layer tanh memory, per-token gates, and outer training by exact double backprop.</p>
+  <p><b>Rigour.</b> Every op's first and second derivative is checked against finite differences. The outer gradient through the inner steps is checked the same way, on every parameter. The live path equals the tape to 1e-11; the GPU must equal the live path before it runs.</p>
+  <p><b>Evaluation.</b> Four claims were written and sealed before the run, on streams from seeds no training ever drew: memory growth, needle retrieval at equal parameters and equal memory, adaptation to a rule change, and the mutation gate. Failed bars stay on this page in red.</p>
+</div></details>
+
+<details class="honest wide" id="sealed"><summary>The sealed run, in full</summary><div class="in"><div id="runTables">The sealed run has not been made.</div></div></details>
+
+<details class="honest wide" id="limits"><summary>Limits, stated plainly</summary><div class="in">
+  <p><b>Scale.</b> The layer here is one layer, 32 wide with a 32×32 or 32×64 memory, trained on this laptop's CPU in minutes to an hour. The mechanism is the full one; the width is what fits a browser at 60 frames a second.</p>
+  <p><b>Recall at extreme length decays.</b> Every filler token writes a little; over tens of thousands of tokens that interference wears the needle down. The 16,384-token row in the sealed tables shows how far it holds.</p>
+  <p><b>The GPU kernel is held, not gated.</b> The mutation gate runs on the JavaScript kernels. The WGSL kernel is checked against them on every load, and the page falls back to them when the check fails.</p>
+  <p><b>Your text, your model.</b> The text model was pretrained on 24 public-domain books; text far from English prose starts higher on the loss chart and falls further.</p>
+</div></details>

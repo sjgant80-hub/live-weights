@@ -1,0 +1,7 @@
+needle-ttt {"task":"needle","steps":700,"batch":22,"lr":0.0015,"seed":2,"seconds":1157,"finalLoss":0.24524983484984675,"finalAcc":0.8866570617211138}
+needle-attn {"task":"needle","steps":1200,"batch":22,"lr":0.003,"seed":3,"seconds":720,"finalLoss":0.0005166511362075354,"finalAcc":0.999999999999999}
+needle-frozen {"task":"needle","steps":300,"batch":22,"lr":0.003,"seed":4,"seconds":20,"finalLoss":2.861967695516905,"finalAcc":0.057589768596417686}
+rules-ttt {"task":"rules","steps":1200,"batch":22,"lr":0.003,"seed":5,"seconds":819,"finalLoss":0.85876806883152,"finalAcc":0.7209345428488478}
+rules-attn {"task":"rules","steps":1000,"batch":22,"lr":0.003,"seed":6,"seconds":902,"finalLoss":0.974775188272161,"finalAcc":0.6827996811326875}
+rules-frozen {"task":"rules","steps":300,"batch":22,"lr":0.003,"seed":7,"seconds":102,"finalLoss":2.078852465668728,"finalAcc":0.1326319697292536}
+text-ttt {"task":"text","steps":200,"batch":11,"lr":0.001,"seed":11,"seconds":599,"finalLoss":2.219176127752162,"finalAcc":0.3686294756829331}

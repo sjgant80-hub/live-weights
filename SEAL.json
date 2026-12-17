@@ -1,0 +1,23 @@
+{
+ "v": "live-weights-seal/1",
+ "note": "every file that can change a result, frozen before the sealed run",
+ "files": {
+  "src/claims.mjs": "2d7dcfa77b5f71a361ff5f6ee2512545c9ca45aecebd6bbe2b4b57f065c2904a",
+  "src/fused.mjs": "05aa0109e27aebe2d9bffd1e915552adbd0f19bc471c7edc3833b27347797e45",
+  "src/nn.mjs": "9d2def5121c2343f2b5497ed06a262cd7f13a23aa862661fcd534971f6445f4e",
+  "src/tape.mjs": "a68b5d5504f94e952d01ecb9124e7bcbb618ef0a1f1c37aa3d4a8434e935cd7d",
+  "src/tasks.mjs": "8b2b721825ff6645f42504c2d822771e1c56a89e3a2089e0d2685317415eaa65",
+  "src/ttt.mjs": "6da2e9f1acad0eb03f7309e85f6f14bef8381112d2af3ba8c5d231054b1735e0",
+  "CLAIMS.md": "8aa64be3c5c1f691f99e5f7a459e1185e8c2429ee72d9ad09ab633baad5ff962",
+  "scripts/sealed-run.mjs": "e1d05d8ca1f9320cc673ff2e495e26bddb4e2a7cb4409f16d29607f28c205c1e",
+  "scripts/tasks-spec.mjs": "b180554d6aae986ff81f680cf613c5c21c23c2c0a2b37812d146bab76bb5fcbe",
+  "data/corpus.txt": "4f26b2ccd9a66b9d88b21847a17dfe465e1f6444719f79ad48a4290629a24016",
+  "data/models/needle-attn.json": "c3c9bfe5c99ca46e802ea1e30d480c064c6de2d090e3db7d0bc476abe1b86eec",
+  "data/models/needle-frozen.json": "aa018499a746f963d3fefe54f4ca24fadbd513806833ec1d9647d2c10e29f487",
+  "data/models/needle-ttt.json": "105a0ff3d0c0d0c57646ccdfb4fc9fcbd23ee9e799d489eb5c49b232769d51d7",
+  "data/models/rules-attn.json": "9cad10ed049494364d14a0c4de7f1624b6676b6be9faedc3a630f300e9e482f7",
+  "data/models/rules-frozen.json": "c6041eb9edc3e47650ca271ebf1df0378130bc4ab16dbef67af7ace1c4902cf7",
+  "data/models/rules-ttt.json": "64aefd9dea0a290e58ea5f8ce7c490304bb7d8f74b59b43b8f051247984caf45",
+  "data/models/text-ttt.json": "e4c3507ad908be3dc4160cbbb79ea43a8ca0f47cea3ab632587e3346903bc9b4"
+ }
+}

@@ -1,0 +1,31 @@
+{
+ "source": "Project Gutenberg (public domain), header and footer removed",
+ "books": [
+  "pg148",
+  "pg150",
+  "pg445",
+  "pg448",
+  "pg944",
+  "pg1570",
+  "pg1636",
+  "pg1658",
+  "pg1726",
+  "pg1735",
+  "pg1738",
+  "pg1744",
+  "pg1750",
+  "pg2087",
+  "pg2088",
+  "pg2680",
+  "pg2739",
+  "pg2740",
+  "pg2871",
+  "pg2872",
+  "pg2940",
+  "pg3300",
+  "pg3794",
+  "pg3800"
+ ],
+ "bytes": 1572145,
+ "sha256": "4f26b2ccd9a66b9d88b21847a17dfe465e1f6444719f79ad48a4290629a24016"
+}

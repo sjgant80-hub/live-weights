@@ -1,0 +1,10 @@
+step 1 loss 2.2076 acc 0.376 norm 0.552 3s
+step 25 loss 2.2356 acc 0.367 norm 0.403 55s
+step 50 loss 2.2310 acc 0.366 norm 0.467 126s
+step 75 loss 2.2418 acc 0.366 norm 0.515 185s
+step 100 loss 2.2343 acc 0.369 norm 0.576 243s
+step 125 loss 2.2188 acc 0.369 norm 0.547 305s
+step 150 loss 2.2484 acc 0.366 norm 0.476 390s
+step 175 loss 2.2210 acc 0.371 norm 0.522 496s
+step 200 loss 2.2192 acc 0.369 norm 0.462 599s
+wrote out/text-ttt-r4.json

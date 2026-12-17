@@ -1,0 +1,347 @@
+{
+  "genome": "1",
+  "name": "live-weights",
+  "kind": "repo",
+  "purpose": "A test-time-training layer that rewrites its own weights on every token at constant memory, in the browser on WebGPU, against a KV-cache baseline; four claims sealed before the run, double-backprop kernel mutation-gated, adapted weights exported.",
+  "lane": {
+    "id": "live-weights-claims",
+    "accepts": "a sealed run of live-weights (live-weights-run/1): memory rows, needle rows, rule curves, gate record",
+    "refuses": "anything that is not such a run"
+  },
+  "interface": {
+    "in": "{\"v\": \"live-weights-run/1\", \"memory\": {\"rows\": [{\"tokens\": 1000, \"ttt\": 16640, \"kv\": 262400}, {\"tokens\": 1000000, \"ttt\": 16640, \"kv\": 268435712}]}, \"needle\": {\"params\": {\"ttt\": 100, \"attn\": 101}, \"lengths\": [{\"L\": 1024, \"n\": 10, \"ttt\": 9, \"kvEqual\": 1}, {\"L\": 4096, \"n\": 10, \"ttt\": 6, \"kvEqual\": 2}]}, \"rules\": {\"shiftAt\": 10, \"curve\": {\"ttt\": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.1, 0.4, 0.8, 0.85, 0.9, 1, 1, 1, 1, 1], \"frozen\": [0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125]}}, \"gate\": {\"files\": {\"src/tape.mjs\": {\"total\": 20, \"killed\": 20, \"survived\": 0, \"clean\": true}, \"src/ttt.mjs\": {\"total\": 10, \"killed\": 10, \"survived\": 0, \"clean\": true}}}}",
+    "out": "verified when all four claims pass on the run; unverified when any fails; refused when what is given is not a run"
+  },
+  "judge": {
+    "what": "a run is verified only when every pre-registered claim (T1-T4) passes on it",
+    "run": "node genome/judge.mjs",
+    "cases": {
+      "good": {
+        "v": "live-weights-run/1",
+        "memory": {
+          "rows": [
+            {
+              "tokens": 1000,
+              "ttt": 16640,
+              "kv": 262400
+            },
+            {
+              "tokens": 1000000,
+              "ttt": 16640,
+              "kv": 268435712
+            }
+          ]
+        },
+        "needle": {
+          "params": {
+            "ttt": 100,
+            "attn": 101
+          },
+          "lengths": [
+            {
+              "L": 1024,
+              "n": 10,
+              "ttt": 9,
+              "kvEqual": 1
+            },
+            {
+              "L": 4096,
+              "n": 10,
+              "ttt": 6,
+              "kvEqual": 2
+            }
+          ]
+        },
+        "rules": {
+          "shiftAt": 10,
+          "curve": {
+            "ttt": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              0.1,
+              0.4,
+              0.8,
+              0.85,
+              0.9,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "frozen": [
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125
+            ]
+          }
+        },
+        "gate": {
+          "files": {
+            "src/tape.mjs": {
+              "total": 20,
+              "killed": 20,
+              "survived": 0,
+              "clean": true
+            },
+            "src/ttt.mjs": {
+              "total": 10,
+              "killed": 10,
+              "survived": 0,
+              "clean": true
+            }
+          }
+        }
+      },
+      "bad": {
+        "v": "live-weights-run/1",
+        "memory": {
+          "rows": [
+            {
+              "tokens": 1000,
+              "ttt": 16640,
+              "kv": 262400
+            },
+            {
+              "tokens": 1000000,
+              "ttt": 16640,
+              "kv": 268435712
+            }
+          ]
+        },
+        "needle": {
+          "params": {
+            "ttt": 100,
+            "attn": 101
+          },
+          "lengths": [
+            {
+              "L": 1024,
+              "n": 10,
+              "ttt": 9,
+              "kvEqual": 1
+            },
+            {
+              "L": 4096,
+              "n": 10,
+              "ttt": 2,
+              "kvEqual": 2
+            }
+          ]
+        },
+        "rules": {
+          "shiftAt": 10,
+          "curve": {
+            "ttt": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              0.1,
+              0.4,
+              0.8,
+              0.85,
+              0.9,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "frozen": [
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125,
+              0.125
+            ]
+          }
+        },
+        "gate": {
+          "files": {
+            "src/tape.mjs": {
+              "total": 20,
+              "killed": 20,
+              "survived": 0,
+              "clean": true
+            },
+            "src/ttt.mjs": {
+              "total": 10,
+              "killed": 10,
+              "survived": 0,
+              "clean": true
+            }
+          }
+        }
+      }
+    }
+  },
+  "boundary": {
+    "run": "node genome/lane.mjs",
+    "inLane": {
+      "v": "live-weights-run/1",
+      "memory": {
+        "rows": [
+          {
+            "tokens": 1000,
+            "ttt": 16640,
+            "kv": 262400
+          },
+          {
+            "tokens": 1000000,
+            "ttt": 16640,
+            "kv": 268435712
+          }
+        ]
+      },
+      "needle": {
+        "params": {
+          "ttt": 100,
+          "attn": 101
+        },
+        "lengths": [
+          {
+            "L": 1024,
+            "n": 10,
+            "ttt": 9,
+            "kvEqual": 1
+          },
+          {
+            "L": 4096,
+            "n": 10,
+            "ttt": 6,
+            "kvEqual": 2
+          }
+        ]
+      },
+      "rules": {
+        "shiftAt": 10,
+        "curve": {
+          "ttt": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            0.1,
+            0.4,
+            0.8,
+            0.85,
+            0.9,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "frozen": [
+            0.125,
+            0.125,
+            0.125,
+            0.125,
+            0.125,
+            0.125,
+            0.125,
+            0.125,
+            0.125,
+            0.125,
+            0.125,
+            0.125,
+            0.125,
+            0.125,
+            0.125,
+            0.125,
+            0.125,
+            0.125,
+            0.125,
+            0.125
+          ]
+        }
+      },
+      "gate": {
+        "files": {
+          "src/tape.mjs": {
+            "total": 20,
+            "killed": 20,
+            "survived": 0,
+            "clean": true
+          },
+          "src/ttt.mjs": {
+            "total": 10,
+            "killed": 10,
+            "survived": 0,
+            "clean": true
+          }
+        }
+      }
+    },
+    "outOfLane": {
+      "topping": "cheese"
+    },
+    "escalate": "kar"
+  },
+  "health": {
+    "run": "node genome/health.mjs"
+  },
+  "tombstone": {
+    "apply": "node genome/tombstone.mjs apply",
+    "restore": "node genome/tombstone.mjs restore"
+  },
+  "provenance": {
+    "repo": "sjgant80-hub/live-weights",
+    "by": "Kar, for Simon Gant",
+    "born": "2026-12-17",
+    "grownFrom": "sjgant80-hub/house-standard"
+  }
+}

@@ -1,0 +1,90 @@
+{
+ "files": {
+  "src/tape.mjs": {
+   "total": 134,
+   "killed": 134,
+   "survived": 0,
+   "ignored": 0,
+   "fuzzFns": 22,
+   "fuzzThrows": [],
+   "clean": true,
+   "seconds": 80
+  },
+  "src/ttt.mjs": {
+   "total": 88,
+   "killed": 88,
+   "survived": 0,
+   "ignored": 0,
+   "fuzzFns": 12,
+   "fuzzThrows": [],
+   "clean": true,
+   "seconds": 63
+  },
+  "src/fused.mjs": {
+   "total": 190,
+   "killed": 190,
+   "survived": 0,
+   "ignored": 0,
+   "fuzzFns": 4,
+   "fuzzThrows": [],
+   "clean": true,
+   "seconds": 154
+  },
+  "src/nn.mjs": {
+   "total": 99,
+   "killed": 99,
+   "survived": 0,
+   "ignored": 0,
+   "fuzzFns": 5,
+   "fuzzThrows": [],
+   "clean": true,
+   "seconds": 28
+  },
+  "src/tasks.mjs": {
+   "total": 70,
+   "killed": 70,
+   "survived": 0,
+   "ignored": 0,
+   "fuzzFns": 5,
+   "fuzzThrows": [],
+   "clean": true,
+   "seconds": 159
+  }
+ },
+ "v": "live-weights-deep-gate/1",
+ "operators": [
+  "+ → -",
+  "- → +",
+  "* → /",
+  "/ → *",
+  "+= → -=",
+  "-= → +=",
+  "*= → /=",
+  "/= → *=",
+  "Math.max( → Math.min(",
+  "Math.min( → Math.max(",
+  "Math.exp( → Math.expm1(",
+  "Math.log( → Math.log1p(",
+  "Math.sqrt( → Math.cbrt(",
+  "Math.tanh( → Math.sinh(",
+  ">= → >",
+  "<= → <",
+  "> → >=",
+  "< → <=",
+  "=== → !==",
+  "!== → ===",
+  "== → !=",
+  "&& → ||",
+  "|| → &&",
+  "return true → return false",
+  "return false → return true",
+  "+ 1 → - 1",
+  "- 1 → + 1"
+ ],
+ "total": 581,
+ "killed": 581,
+ "survived": 0,
+ "ignored": 0,
+ "clean": true,
+ "at": "2026-12-17T08:14:04.821Z"
+}
