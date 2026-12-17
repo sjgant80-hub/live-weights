@@ -9,12 +9,14 @@ slow weights on it, and export the adapted model with an offline runner. Nothing
 The first screen is the split screen: a KV-cache transformer and the TTT layer read the same stream (a million-token
 haystack with one needle, or a rule-set that keeps changing) and the memory graph diverges as you watch.
 
-| | |
+| | the sealed run (seeds from 2·10⁹, seal `906eedbaf051`) |
 | --- | --- |
-| **T1** | memory: TTT state the same size at 1,000 and 1,000,000 tokens; KV-cache grows ≥ 500× |
-| **T2** | the needle at 1,024 and 4,096 tokens, same parameters and same memory: TTT ≥ 50% and ≥ 3× the KV-cache |
-| **T3** | a rule change mid-stream: TTT back within 12 pairs, ahead of frozen weights by ≥ 0.3 from there |
-| **T4** | the double-backprop kernel: 0 surviving mutants under the arithmetic mutation gate |
+| **T1 · pass** | state memory at a million tokens: KV-cache **256 MB**, TTT layer **16.3 KB** (the same at every length) |
+| **T2 · pass** | needle found, same parameters (12,612) and same memory: **100% vs 11%** at 1,024 tokens, **88% vs 6%** at 4,096 |
+| **T3 · pass** | back to 80% of its old accuracy **11 pairs** after the rule changes; frozen weights never are |
+| **T4 · pass** | double-backprop kernel: **222/222** mutants killed (arithmetic gate); **581/581** over all five kernels |
+| red, kept | the needle at 16,384 tokens: TTT 20% (equal-memory KV-cache 3.5%) |
+| measured | KV-cache with no memory limit: 100% at 1,024, 59% at 4,096 · held-out text: TTT 3.328 vs frozen 3.425 bits/char |
 
 The verdicts and the numbers are on the live page, worked out in your browser from [data/run.json](data/run.json).
 The claims were registered in [CLAIMS.md](CLAIMS.md) and frozen in [SEAL.json](SEAL.json) before the sealed run.
