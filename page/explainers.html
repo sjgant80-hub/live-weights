@@ -1,7 +1,7 @@
 <details class="honest wide" id="start"><summary>Start here: use it in four steps</summary><div class="in">
   <p><b>1 · Watch the split screen.</b> It starts on its own. Tokens stream into two models at once: a transformer that keeps every key and value (left), and the TTT layer that keeps one small network and trains it (right). The graph is state memory against tokens read.</p>
   <p><b>2 · Change the stream.</b> Pick the haystack (one key and its value hidden in up to a million tokens, asked for at the end) or the rule-set (pairs under a rule that changes every 64 pairs). Pick the KV-cache's memory budget: 8 MB, the TTT layer's own size, or no limit.</p>
-  <p><b>3 · Feed it your stream.</b> Under "Your data", paste text or pick a file and press <b>Read it live</b>. The layer reads it one character at a time and takes a gradient step on its fast weights after each. The chart shows bits per character falling as it learns your text, against the same weights frozen.</p>
+  <p><b>3 · Feed it your stream.</b> Under "Your data", paste text or pick a file and press <b>Read it live</b>. The layer reads it one character at a time and takes a gradient step on its fast weights after each. The chart draws its bits per character as it reads, against the same weights frozen: the gap between the lines is what it learned from your text. On the sample loaded here it reads 3.1% fewer bits.</p>
   <p><b>4 · Keep what it learned.</b> <b>Train the slow weights on it too</b> runs the outer loop on your text in a background thread. <b>Export the adapted weights</b> saves one JSON file: the slow weights and the fast weights it built reading your text. <b>Download the offline runner</b> saves a Node script that loads that file and keeps reading, scoring and writing on your own machine.</p>
 </div></details>
 
@@ -39,7 +39,7 @@
 <details class="honest wide" id="adopt"><summary>What it does for your business, and how you roll it out</summary><div class="in">
   <p><b>Streams that never end.</b> Support queues, logs, sensor feeds, trading tapes, chat history. A KV-cache model's memory and cost per token grow with every token it keeps; this layer's stay fixed. It keeps learning the stream instead of storing it.</p>
   <p><b>Adapts on the spot.</b> When the rules of the stream change (a new product, a new fraud pattern, a new codebase convention), the fast weights move with it inside the same pass, with no retraining job and no redeploy.</p>
-  <p><b>Roll-out in three moves.</b> Read a sample of your own stream on this page and see the loss fall. Train the slow weights on it and export. Run the exported file with the offline runner inside your own network, on your own machines.</p>
+  <p><b>Roll-out in three moves.</b> Read a sample of your own stream on this page and see it beat the same weights frozen. Train the slow weights on it and export. Run the exported file with the offline runner inside your own network, on your own machines.</p>
 </div></details>
 
 <details class="honest wide" id="brochure"><summary>The brochure: for the board, finance, operations and security</summary><div class="in">
@@ -49,7 +49,7 @@
   <p><b>For the CTO and CISO.</b> Nothing leaves the tab: no network call carries your text, no key, no account. The kernels are mutation-gated with arithmetic operators, so a sign flip or a swapped operator in the gradient code fails the build. The export is plain JSON.</p>
   <p><b>For the teams.</b> Data teams get a fast-weight memory they can inspect (the heat map is the actual weights). Engineers get a reference kernel in plain JavaScript and its WGSL twin, with the test that holds them equal.</p>
   <p><b>Support and ownership.</b> Supplied by AI Native Solutions. MIT licence, holder Simon Gant: you own your copy and your weights.</p>
-  <p><b>Risks, answered.</b> Exact recall of one fact among millions is where a full KV-cache is strongest, and the sealed table shows it: with no memory limit it finds the needle too, at a memory cost that grows without end. The TTT layer is the choice when memory is fixed and the stream is long.</p>
+  <p><b>Risks, answered.</b> Exact recall is where a KV-cache with no memory limit is strong: in the sealed run it finds the needle 100% of the time at 1,024 tokens and 59% at 4,096, holding every key and value. The TTT layer is the choice when memory is fixed and the stream is long; past 16,384 tokens its recall of one needle falls to 20%, and the sealed table says so.</p>
 </div></details>
 
 <details class="honest wide" id="paper"><summary>The white paper</summary><div class="in">
@@ -62,8 +62,8 @@
 <details class="honest wide" id="sealed"><summary>The sealed run, in full</summary><div class="in"><div id="runTables">The sealed run has not been made.</div></div></details>
 
 <details class="honest wide" id="limits"><summary>Limits, stated plainly</summary><div class="in">
-  <p><b>Scale.</b> The layer here is one layer, 32 wide with a 32×32 or 32×64 memory, trained on this laptop's CPU in minutes to an hour. The mechanism is the full one; the width is what fits a browser at 60 frames a second.</p>
+  <p><b>Scale.</b> The layer here is one layer, 32 wide with a 32×32 or 32×64 memory, trained on this laptop's CPU in minutes to an hour. The mechanism is the full one; the width is what streams in a browser tab while the page keeps drawing.</p>
   <p><b>Recall at extreme length decays.</b> Every filler token writes a little; over tens of thousands of tokens that interference wears the needle down. The 16,384-token row in the sealed tables shows how far it holds.</p>
   <p><b>The GPU kernel is held, not gated.</b> The mutation gate runs on the JavaScript kernels. The WGSL kernel is checked against them on every load, and the page falls back to them when the check fails.</p>
-  <p><b>Your text, your model.</b> The text model was pretrained on 24 public-domain books; text far from English prose starts higher on the loss chart and falls further.</p>
+  <p><b>Your text, your model.</b> The text model was pretrained on 24 public-domain books. On English prose it reads 3% fewer bits than the same weights frozen; on source code it is level with them (6.18 against 6.19). Train the slow weights on your text to close that.</p>
 </div></details>
