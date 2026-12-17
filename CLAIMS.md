@@ -53,8 +53,29 @@ round 1's run, or anything before it, has seen. T1–T4 are judged again on it, 
 many parameters and the same state memory, the TTT layer answers right at least 50% of the time, and at least 3× as
 often as the KV-cache.
 
+## Round 3: one claim added, registered before round 3's sealed run
+
+Round 2's sealed run (seeds from 3,000,000,000; kept as `data/run-r2.json`, a frozen check only) passed T1–T5 and found
+the needle 28% of the time at 32,768 tokens, a red kept on the page. Its named cause: the needles still missed are the
+ones placed 8,000–16,000 tokens before the question. They wear away under the filler that comes after them, and no
+training haystack had more than 512 tokens, so training never put a cost on that decay. Round 3 changes the training:
+the outer loop runs on a GPU (`scripts/gpu/train_needle.py`, held to the tape's loss and outer gradient to 1e-9 in
+float64 before it trains), and half its steps put 2,000–8,000 filler tokens after the needle, with the outer gradient
+taken back through every one of their inner steps, from the same prefix state as round 2.
+
+Round 3's sealed run draws every stream from seeds at 4,000,000,000 and above. T1–T5 are judged again on it with the
+same bars and the same words, and one claim is added:
+
+**T6 · The longer needle.** As T5, at haystacks of 32,768 tokens (200 streams): with the KV-cache holding at least as
+many parameters and the same state memory, the TTT layer answers right at least 50% of the time, and at least 3× as
+often as the KV-cache.
+
+**The ablation (measured).** On the same 32,768-token streams as T6: round 2's weights, and round 2's training
+continued on the GPU for the same number of steps at the same batch (`needle-ttt-short`), against round 3's long
+training. It shows what the long post-needle haystacks add, apart from more training.
+
 ## Measured, not claimed
 
 The KV-cache with no memory limit on the needle (it keeps everything, so it is expected to find it); the needle at
-32,768 tokens; the needle at five fixed depths; the frozen layer on the needle; bits per character on held-out text,
+131,072 tokens (200 streams) and 262,144 tokens (100 streams), the TTT layer and the equal-memory KV-cache only; the ablation at 32,768 tokens; the needle at five fixed depths; the frozen layer on the needle; bits per character on held-out text,
 TTT against the same weights frozen; the equal-memory KV-cache on the rule change.

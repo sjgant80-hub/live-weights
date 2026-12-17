@@ -19,7 +19,20 @@ Training seeds are `seed × 10^7 + step × batch + i`, all below 10^9; the seale
   (round 2: 14/100). Filler η halved again (1.17e-3 → 5.65e-4); every needle placed within 4,096 tokens of the question
   was found (by distance: 2^9–2^11 tokens 24/24). The misses left are needles 8–16k tokens before the question (22/43):
   the needle wearing away under the filler after it, which no ≤512-token training haystack puts a cost on. That
-  is the next cause. This is round 2's sealed model.
+  is the next cause. This was round 2's sealed model (kept as data/models/needle-ttt-r2.json). Round 2's sealed run:
+  **16,384 tokens 53% (T5 pass), 32,768 tokens 28% (red)**.
+- **Round 4 (sealed in round 3)** · on a GPU (one rented RTX A4000, ~1.6 h, ~$0.30): scripts/gpu/train_needle.py, the
+  same arithmetic in PyTorch, held first to the tape's loss and outer gradient on three streams (one from a prefix state)
+  in float64: worst relative gap 1.65e-13. Named cause it fixes: the 32k misses were needles 8-16k tokens before the
+  question, wearing away under the filler after them; no ≤512-token training haystack put a cost on that. Two arms from
+  round 2's weights, 500 steps each, batch 64, lr 1.5e-3, the same seed:
+  - **long** (the sealed model): half the steps put the pairs in the first 16-256 tokens and 2,000-8,000 filler tokens
+    after them, the outer gradient taken back through every inner step of that stretch (checkpointed every 256 tokens);
+    half are round 2's haystacks. All from the state after 0-32,768 filler tokens.
+  - **short** (the ablation, data/models/needle-ttt-short.json): round 2's haystacks only.
+  Development check in Node (seeds 1.5·10^9, 100 streams): long 100/100 at 256, 1,024, 4,096, 16,384 and 32,768 tokens
+  (its step-300 checkpoint: 99/100 at 65,536, 28/40 at 131,072, 16/40 at 262,144); short 100 at 4,096, 84 at 16,384,
+  **47 at 32,768**. The training draws for this round are numpy streams (default_rng(31)), not the sealed generator.
 
 ## needle-attn, rules-attn (the KV-cache baseline)
 - **Round 1** · unit-normalised q and k like the TTT layer. Named cause of its 45%: with a fixed 1/√d scale its attention

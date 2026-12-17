@@ -1,5 +1,5 @@
 // sealed-run.mjs — the run the claims are judged on. Every stream is drawn from a seed the training never used (training
-// seeds are below 1e9; round 1's sealed run started at 2e9, round 2's at 3e9, so no sealed number is drawn twice; the development
+// seeds are below 1e9; round 1's sealed run started at 2e9, round 2's at 3e9, round 3's at 4e9, so no sealed number is drawn twice; the development
 // run's at 1.5e9). It records the seal it ran under.
 // The sections run side by side on worker threads; each stream is seeded, so the numbers do not depend on the order.
 //   node scripts/sealed-run.mjs [--dev] [--out file]
@@ -25,14 +25,22 @@ const SECTIONS = {
   },
   // T2 · the needle at one length: equal parameters, equal state memory (the KV-cache keeps as many tokens as fit in the
   // TTT state's floats), and the KV-cache with no limit (up to 4,096 tokens)
-  needle({ BASE, N, L, i0 = 0, i1 = N.needle }) {
+  needle({ BASE, N, L, i0 = 0, i1 = N.needle, lite = false }) {
     const ttt = load('needle-ttt'), attn = load('needle-attn'), frozen = load('needle-frozen'), kvEq = { ...attn, cfg: { ...attn.cfg, window: equalWindow(ttt, attn) } };
-    const row = { L, n: 0, ttt: 0, kvEqual: 0, kvFull: L <= 4096 ? 0 : null, frozen: 0 };
+    // lite (the rows beyond the claims): the TTT layer and the equal-memory KV-cache only
+    const row = { L, n: 0, ttt: 0, kvEqual: 0, kvFull: L <= 4096 ? 0 : null, frozen: lite ? null : 0 };
     for (let i = i0; i < i1; i++) {
       const seq = K.needle(BASE + L * 1000 + i, L);
-      row.n++; row.ttt += runSeq(ttt, seq).right; row.kvEqual += runSeq(kvEq, seq).right; row.frozen += runSeq(frozen, seq).right;
+      row.n++; row.ttt += runSeq(ttt, seq).right; row.kvEqual += runSeq(kvEq, seq).right; if (!lite) row.frozen += runSeq(frozen, seq).right;
       if (L <= 4096) row.kvFull += runSeq(attn, seq).right;
     }
+    return row;
+  },
+  // the ablation (round 3): two other trainings of the same layer on the SAME streams as the 32,768-token row — round 2's
+  // weights, and round 2's training continued for as many steps as round 3's long training. Kept in data/models, sealed.
+  ablation({ BASE, N, L, i0, i1 }) {
+    const r2 = load('needle-ttt-r2'), short = load('needle-ttt-short'), row = { L, n: 0, r2: 0, short: 0 };
+    for (let i = i0; i < i1; i++) { const seq = K.needle(BASE + L * 1000 + i, L); row.n++; row.r2 += runSeq(r2, seq).right; row.short += runSeq(short, seq).right; }
     return row;
   },
   // the needle at five fixed depths of a 1,024-token haystack, and the trace of the write gate on 200-token haystacks
@@ -72,7 +80,7 @@ const SECTIONS = {
 if (!isMainThread) {
   parentPort.postMessage(SECTIONS[workerData.name](workerData.arg));
 } else {
-  const ROUND = 2, dev = process.argv.includes('--dev'), BASE = dev ? 1.5e9 : 2e9 + (ROUND - 1) * 1e9;
+  const ROUND = 3, dev = process.argv.includes('--dev'), BASE = dev ? 1.5e9 : 2e9 + (ROUND - 1) * 1e9;
   const out = process.argv.includes('--out') ? process.argv[process.argv.indexOf('--out') + 1] : dev ? 'out/dev-run.json' : 'data/run.json';
   const sha = (b) => createHash('sha256').update(b).digest('hex');
   const seal = existsSync('SEAL.json') ? sha(readFileSync('SEAL.json')) : null;
@@ -82,21 +90,24 @@ if (!isMainThread) {
   const job = (name, arg) => new Promise((res, rej) => { const w = new Worker(new URL(import.meta.url), { workerData: { name, arg } }); w.once('message', (m) => { log(name, arg && arg.L ? arg.L : '', 'done'); res(m); }); w.once('error', rej); });
   const arg = { BASE, N };
   // the long haystacks are split over four workers each, their counts summed (each stream keeps its own seed)
-  const split = (L) => Promise.all([0, 1, 2, 3].map((q) => job('needle', { ...arg, L, i0: q * N.needle / 4, i1: (q + 1) * N.needle / 4 }))).then((rs) => rs.reduce((a, r) => { for (const k of ['n', 'ttt', 'kvEqual', 'frozen']) a[k] += r[k]; return a; }));
-  const [memory, n256, n1024, n4096, n16384, n32768, deep, rules, text] = await Promise.all([
-    job('memory'), job('needle', { ...arg, L: 256 }), job('needle', { ...arg, L: 1024 }), job('needle', { ...arg, L: 4096 }), split(16384), split(32768),
+  const split = (L, name = 'needle', keys = ['n', 'ttt', 'kvEqual', 'frozen'], n = N.needle, extra = {}) => Promise.all([0, 1, 2, 3].map((q) => job(name, { ...arg, ...extra, L, i0: q * n / 4, i1: (q + 1) * n / 4 }))).then((rs) => rs.reduce((a, r) => { for (const k of keys) a[k] += r[k]; return a; }));
+  // the rows beyond the claims: 200 streams at 131,072 tokens, 100 at 262,144 (TTT and the equal-memory KV-cache)
+  const beyond = (L, n) => split(L, 'needle', ['n', 'ttt', 'kvEqual'], n, { lite: true });
+  const [memory, n256, n1024, n4096, n16384, n32768, n131072, n262144, ablation, deep, rules, text] = await Promise.all([
+    job('memory'), job('needle', { ...arg, L: 256 }), job('needle', { ...arg, L: 1024 }), job('needle', { ...arg, L: 4096 }), split(16384), split(32768), beyond(131072, N.needle), beyond(262144, N.needle / 2), split(32768, 'ablation', ['n', 'r2', 'short']),
     job('depths', arg), job('rules', arg), job('text'),
   ]);
   const ttt = load('needle-ttt'), attn = load('needle-attn');
   const run = { v: 'live-weights-run/1', round: ROUND, dev, seal, base: BASE, at: new Date().toISOString(), memory,
-    needle: { params: { ttt: M.count('ttt', ttt.cfg), attn: M.count('attn', attn.cfg) }, dModel: attn.cfg.d, window: equalWindow(ttt, attn), chance: 1 / K.NEEDLE.NV, lengths: [n256, n1024, n4096, n16384, n32768], depths: deep.depths },
-    trace: deep.trace, rules, text };
+    needle: { params: { ttt: M.count('ttt', ttt.cfg), attn: M.count('attn', attn.cfg) }, dModel: attn.cfg.d, window: equalWindow(ttt, attn), chance: 1 / K.NEEDLE.NV, lengths: [n256, n1024, n4096, n16384, n32768, n131072, n262144], depths: deep.depths },
+    ablation, trace: deep.trace, rules, text };
   const gate = existsSync('data/deep-gate.json') ? JSON.parse(readFileSync('data/deep-gate.json', 'utf8')) : null;
   run.gate = gate ? { total: gate.total, killed: gate.killed, survived: gate.survived, ignored: gate.ignored, clean: gate.clean, files: Object.fromEntries(Object.entries(gate.files).map(([f, r]) => [f, { total: r.total, killed: r.killed, survived: r.survived, clean: r.clean }])) } : null;
   run.seconds = Math.round((Date.now() - t0) / 1000);
   writeFileSync(out, JSON.stringify(run, null, 1) + '\n');
   log('wrote', out);
   for (const r of run.needle.lengths) log('T2', JSON.stringify(r));
+  log('ablation', JSON.stringify(ablation));
   log('T3', Object.fromEntries(Object.entries(rules.curve).map(([k, c]) => [k, [c[29], c[30], c[35], c[59]].map((x) => x.toFixed(2))])));
   log('text', JSON.stringify(text.bitsPerChar));
 }
