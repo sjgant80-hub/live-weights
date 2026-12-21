@@ -74,8 +74,36 @@ often as the KV-cache.
 continued on the GPU for the same number of steps at the same batch (`needle-ttt-short`), against round 3's long
 training. It shows what the long post-needle haystacks add, apart from more training.
 
+## Round 4: one claim added, registered before round 4's sealed run
+
+Round 3's sealed run (seeds from 4,000,000,000; kept as `data/run-r3.json`, a frozen check only) passed T1–T6, then
+measured the needle fading past 131,072 tokens: 89% there and 56% at 262,144. Its cause, measured on round 3's weights
+before this round (512 streams at 262,144 tokens, by distance from the needle to the question): needles 128,000–256,000
+tokens before the question were found 37% of the time (97 of 260); and at the same distance, 64,000–128,000 tokens, they
+were found 80% of the time in a 131,072-token haystack but 56% in a 262,144-token one. Both halves of the stream matter:
+the needle is written weaker after 130,000 filler tokens than after 30,000, and it wears away over the span after it.
+Training had never read more than 32,768 tokens before a needle, nor charged anything beyond 8,000 after it.
+
+Round 4 changes the training. On a GPU, a third of its steps write the needle inside a read with no gradient, after
+0–262,144 filler tokens, then read 8,192–262,144 more filler tokens, then take the gradient over a window of 256–4,096
+filler tokens and the question: every filler write in the window is charged for wearing the needle further, and the
+gates are shared by every filler token. The long reads replay a CUDA graph of the same scan, held to it exactly. The
+other two thirds are round 3's haystacks, from prefixes of up to 262,144 tokens.
+
+Round 4's sealed run draws every stream from seeds at 5,000,000,000 and above. T1–T6 are judged again on it with the same
+bars and the same words, and one claim is added:
+
+**T7 · The far needle.** At haystacks of 262,144 tokens (200 streams): with the KV-cache holding at least as many
+parameters and the same state memory, the TTT layer answers right at least **80%** of the time, and at least 3× as often
+as the KV-cache. The bar is above the 50% of T2–T6 because the red was a fade: recall at 262,144 tokens must stay near
+what it is at 32,768.
+
+**The ablation (measured).** On the same 262,144-token streams as T7: round 3's weights, and round 3's training continued
+on the GPU for the same number of steps at the same batch (`needle-ttt-control`), against round 4's far training.
+
 ## Measured, not claimed
 
 The KV-cache with no memory limit on the needle (it keeps everything, so it is expected to find it); the needle at
-131,072 tokens (200 streams) and 262,144 tokens (100 streams), the TTT layer and the equal-memory KV-cache only; the ablation at 32,768 tokens; the needle at five fixed depths; the frozen layer on the needle; bits per character on held-out text,
+524,288 tokens (100 streams) and 1,048,576 tokens (50 streams), the TTT layer and the equal-memory KV-cache only; the
+ablation at 262,144 tokens; the needle at five fixed depths; the frozen layer on the needle; bits per character on held-out text,
 TTT against the same weights frozen; the equal-memory KV-cache on the rule change.

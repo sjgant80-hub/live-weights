@@ -1,5 +1,5 @@
 // sealed-run.mjs — the run the claims are judged on. Every stream is drawn from a seed the training never used (training
-// seeds are below 1e9; round 1's sealed run started at 2e9, round 2's at 3e9, round 3's at 4e9, so no sealed number is drawn twice; the development
+// seeds are below 1e9; round 1's sealed run started at 2e9, round 2's at 3e9, round 3's at 4e9, round 4's at 5e9, so no sealed number is drawn twice; the development
 // run's at 1.5e9). It records the seal it ran under.
 // The sections run side by side on worker threads; each stream is seeded, so the numbers do not depend on the order.
 //   node scripts/sealed-run.mjs [--dev] [--out file]
@@ -12,6 +12,7 @@ import { runner, runSeq, stateBytes } from '../src/fused.mjs';
 import { textIds } from './tasks-spec.mjs';
 
 const load = (f) => M.fromJSON(JSON.parse(readFileSync(new URL(`../data/models/${f}.json`, import.meta.url), 'utf8')));
+const ABLATION = [{ model: 'needle-ttt-r3', label: "round 3's weights" }, { model: 'needle-ttt-control', label: "round 3's training continued for the same steps" }];
 const equalWindow = (ttt, attn) => Math.floor(4 * ttt.cfg.d * ttt.cfg.h / (2 * attn.cfg.d));
 
 // ---- the sections, each a pure function of (BASE, N) -------------------------------------------------------------------
@@ -36,11 +37,11 @@ const SECTIONS = {
     }
     return row;
   },
-  // the ablation (round 3): two other trainings of the same layer on the SAME streams as the 32,768-token row — round 2's
-  // weights, and round 2's training continued for as many steps as round 3's long training. Kept in data/models, sealed.
+  // the ablation (round 4): two other trainings of the same layer on the SAME streams as T7's 262,144-token row — round 3's
+  // weights, and round 3's training continued on the GPU for as many steps as round 4's far training. Sealed in data/models.
   ablation({ BASE, N, L, i0, i1 }) {
-    const r2 = load('needle-ttt-r2'), short = load('needle-ttt-short'), row = { L, n: 0, r2: 0, short: 0 };
-    for (let i = i0; i < i1; i++) { const seq = K.needle(BASE + L * 1000 + i, L); row.n++; row.r2 += runSeq(r2, seq).right; row.short += runSeq(short, seq).right; }
+    const arms = ABLATION.map((a) => load(a.model)), row = { L, n: 0, right: ABLATION.map(() => 0) };
+    for (let i = i0; i < i1; i++) { const seq = K.needle(BASE + L * 1000 + i, L); row.n++; arms.forEach((m, k) => { row.right[k] += runSeq(m, seq).right; }); }
     return row;
   },
   // the needle at five fixed depths of a 1,024-token haystack, and the trace of the write gate on 200-token haystacks
@@ -80,7 +81,7 @@ const SECTIONS = {
 if (!isMainThread) {
   parentPort.postMessage(SECTIONS[workerData.name](workerData.arg));
 } else {
-  const ROUND = 3, dev = process.argv.includes('--dev'), BASE = dev ? 1.5e9 : 2e9 + (ROUND - 1) * 1e9;
+  const ROUND = 4, dev = process.argv.includes('--dev'), BASE = dev ? 1.5e9 : 2e9 + (ROUND - 1) * 1e9;
   const out = process.argv.includes('--out') ? process.argv[process.argv.indexOf('--out') + 1] : dev ? 'out/dev-run.json' : 'data/run.json';
   const sha = (b) => createHash('sha256').update(b).digest('hex');
   const seal = existsSync('SEAL.json') ? sha(readFileSync('SEAL.json')) : null;
@@ -90,24 +91,25 @@ if (!isMainThread) {
   const job = (name, arg) => new Promise((res, rej) => { const w = new Worker(new URL(import.meta.url), { workerData: { name, arg } }); w.once('message', (m) => { log(name, arg && arg.L ? arg.L : '', 'done'); res(m); }); w.once('error', rej); });
   const arg = { BASE, N };
   // the long haystacks are split over four workers each, their counts summed (each stream keeps its own seed)
-  const split = (L, name = 'needle', keys = ['n', 'ttt', 'kvEqual', 'frozen'], n = N.needle, extra = {}) => Promise.all([0, 1, 2, 3].map((q) => job(name, { ...arg, ...extra, L, i0: q * n / 4, i1: (q + 1) * n / 4 }))).then((rs) => rs.reduce((a, r) => { for (const k of keys) a[k] += r[k]; return a; }));
-  // the rows beyond the claims: 200 streams at 131,072 tokens, 100 at 262,144 (TTT and the equal-memory KV-cache)
-  const beyond = (L, n) => split(L, 'needle', ['n', 'ttt', 'kvEqual'], n, { lite: true });
-  const [memory, n256, n1024, n4096, n16384, n32768, n131072, n262144, ablation, deep, rules, text] = await Promise.all([
-    job('memory'), job('needle', { ...arg, L: 256 }), job('needle', { ...arg, L: 1024 }), job('needle', { ...arg, L: 4096 }), split(16384), split(32768), beyond(131072, N.needle), beyond(262144, N.needle / 2), split(32768, 'ablation', ['n', 'r2', 'short']),
+  const split = (L, name = 'needle', keys = ['n', 'ttt', 'kvEqual', 'frozen'], n = N.needle, extra = {}, parts = 4) => Promise.all(Array.from({ length: parts }, (_, q) => job(name, { ...arg, ...extra, L, i0: Math.round(q * n / parts), i1: Math.round((q + 1) * n / parts) }))).then((rs) => rs.reduce((a, r) => { for (const k of keys) a[k] = Array.isArray(a[k]) ? a[k].map((x, i) => x + r[k][i]) : a[k] + r[k]; return a; }));
+  // T7's row (200 streams at 262,144 tokens) and the rows beyond the claims (100 at 524,288, 50 at 1,048,576): the TTT layer and
+  // the equal-memory KV-cache, each over eight workers
+  const lite = (L, n) => split(L, 'needle', ['n', 'ttt', 'kvEqual'], n, { lite: true }, 8);
+  const [memory, n256, n1024, n4096, n16384, n32768, n262144, n524288, n1048576, abl, deep, rules, text] = await Promise.all([
+    job('memory'), job('needle', { ...arg, L: 256 }), job('needle', { ...arg, L: 1024 }), job('needle', { ...arg, L: 4096 }), split(16384), split(32768), lite(262144, N.needle), lite(524288, N.needle / 2), lite(1048576, N.needle / 4), split(262144, 'ablation', ['n', 'right'], N.needle, {}, 8),
     job('depths', arg), job('rules', arg), job('text'),
   ]);
   const ttt = load('needle-ttt'), attn = load('needle-attn');
   const run = { v: 'live-weights-run/1', round: ROUND, dev, seal, base: BASE, at: new Date().toISOString(), memory,
-    needle: { params: { ttt: M.count('ttt', ttt.cfg), attn: M.count('attn', attn.cfg) }, dModel: attn.cfg.d, window: equalWindow(ttt, attn), chance: 1 / K.NEEDLE.NV, lengths: [n256, n1024, n4096, n16384, n32768, n131072, n262144], depths: deep.depths },
-    ablation, trace: deep.trace, rules, text };
+    needle: { params: { ttt: M.count('ttt', ttt.cfg), attn: M.count('attn', attn.cfg) }, dModel: attn.cfg.d, window: equalWindow(ttt, attn), chance: 1 / K.NEEDLE.NV, lengths: [n256, n1024, n4096, n16384, n32768, n262144, n524288, n1048576], depths: deep.depths },
+    ablation: { L: abl.L, n: abl.n, arms: ABLATION.map((a, k) => ({ label: a.label, right: abl.right[k] })), trained: 'with the far post-needle training' }, trace: deep.trace, rules, text };
   const gate = existsSync('data/deep-gate.json') ? JSON.parse(readFileSync('data/deep-gate.json', 'utf8')) : null;
   run.gate = gate ? { total: gate.total, killed: gate.killed, survived: gate.survived, ignored: gate.ignored, clean: gate.clean, files: Object.fromEntries(Object.entries(gate.files).map(([f, r]) => [f, { total: r.total, killed: r.killed, survived: r.survived, clean: r.clean }])) } : null;
   run.seconds = Math.round((Date.now() - t0) / 1000);
   writeFileSync(out, JSON.stringify(run, null, 1) + '\n');
   log('wrote', out);
   for (const r of run.needle.lengths) log('T2', JSON.stringify(r));
-  log('ablation', JSON.stringify(ablation));
+  log('ablation', JSON.stringify(run.ablation));
   log('T3', Object.fromEntries(Object.entries(rules.curve).map(([k, c]) => [k, [c[29], c[30], c[35], c[59]].map((x) => x.toFixed(2))])));
   log('text', JSON.stringify(text.bitsPerChar));
 }

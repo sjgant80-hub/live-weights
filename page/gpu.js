@@ -72,12 +72,11 @@ fn main(@builtin(local_invocation_id) lid: vec3<u32>) {
       for (var x: u32 = t; x < ${DH}u; x = x + WG) { let i = x / D; let j = x % D; let sv = beta * St[s2 + x] - eta * act[i] * dp[j]; St[s2 + x] = sv; ${m2('x')} = keep * ${m2('x')} + sv; }
       for (var x: u32 = t; x < ${DH}u; x = x + WG) { let i = x / H; let j = x % H; let sv = beta * St[s1 + x] - eta * kk[i] * dh[j]; St[s1 + x] = sv; ${m1('x')} = keep * ${m1('x')} + sv; }
       ${shared ? 'workgroupBarrier();' : 'storageBarrier(); workgroupBarrier();'}
-    } else if (t == 0u) { Out[6u * n + 2u] = 0.0; Out[6u * n + 3u] = 0.0; Out[6u * n + 4u] = 0.0; Out[6u * n + 5u] = 0.0; }
+    } else if (t == 0u) { Out[6u * n + 2u] = 0.0; Out[6u * n + 3u] = 0.0; Out[6u * n + 4u] = 0.0; Out[6u * n + 5u] = 0.0; }   // these slots can hold the last chunk's logits
     if (t < H) { var a = 0.0; for (var i: u32 = 0u; i < D; i = i + 1u) { a = a + qq[i] * ${m1('i * H + t')}; } act[t] = th(a); }
     workgroupBarrier();
     if (t < D) { var a = 0.0; for (var i: u32 = 0u; i < H; i = i + 1u) { a = a + act[i] * ${m2('i * D + t')}; } Z[n * D + t] = a; }
   }
-  workgroupBarrier();
   ${shared ? `for (var x: u32 = t; x < ${DH}u; x = x + WG) { St[x] = M1w[x]; St[${DH}u + x] = M2w[x]; }` : ''}
 }`;
   const head = `${common}
@@ -89,10 +88,15 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let last = n + 1u == Dm.n; let nxt = Tok[Dm.n + PFX + n];
   var mx = -3.0e38; var best = 0u; var se = 0.0; var at = 0.0;
   for (var j: u32 = 0u; j < V; j = j + 1u) { var a = P[bo + j]; for (var i: u32 = 0u; i < D; i = i + 1u) { a = a + z[i] * P[ho + i * V + j]; } if (last) { Out[6u * Dm.n + j] = a; } if (a > mx) { se = se * exp(mx - a) + 1.0; mx = a; best = j; } else { se = se + exp(a - mx); } if (j == nxt) { at = a; } }
-  if (nxt < V) { Out[6u * n] = log(se) + mx - at; Out[6u * n + 1u] = select(0.0, 1.0, best == nxt); } else { Out[6u * n] = -1.0; Out[6u * n + 1u] = f32(best); }
+  if (nxt != ${NONE}u) { Out[6u * n] = log(se) + mx - at; Out[6u * n + 1u] = select(0.0, 1.0, best == nxt); } else { Out[6u * n] = -1.0; Out[6u * n + 1u] = f32(best); }
 }`;
   return { prep, scan, head, WG };
 }
+// sharedBytes(cfg): the scan shader's workgroup memory when the fast weights live there, counted as WebGPU counts it (each
+// workgroup variable rounded up to 16 bytes): M1w, M2w (d·h floats each), kk, vv, qq, dp, e2 (d each), act, dh (h each), gg (3).
+// The kernel takes that path exactly when this fits the adapter's limit.
+const r16 = (b) => Math.ceil(b / 16) * 16;
+function sharedBytes(cfg) { const { d, h } = cfg; return 2 * r16(4 * d * h) + 5 * r16(4 * d) + 2 * r16(4 * h) + r16(12); }
 // the parameter order the kernels read (their offsets table): E, K*, V*, Q*, G_eta*, G_alpha*, G_beta*, g_eta, g_alpha, g_beta, H, hb
 function packModel(model) {
   const { cfg, P } = model, S = cfg.S, names = ['E'];
@@ -117,7 +121,7 @@ async function makeGpuTTT(model, opt = {}) {
   if (d > 256 || h > 256) return { ok: false, why: 'the model is wider than the kernel' };
   let dev;
   try { dev = await gpuDevice(); } catch { return { ok: false, why: 'no GPU device' }; }
-  const device = dev.device, shared = opt.shared ?? (2 * DH + 4 * d + 2 * h + 3) * 4 <= dev.lim, W = tttWGSL(cfg, shared), U = GPUBufferUsage;
+  const device = dev.device, shared = opt.shared ?? sharedBytes(cfg) <= dev.lim, W = tttWGSL(cfg, shared), U = GPUBufferUsage;
   const pipes = {};
   for (const k of ['prep', 'scan', 'head']) {
     const mod = device.createShaderModule({ code: W[k] }), info = await mod.getCompilationInfo();
@@ -165,14 +169,15 @@ async function makeGpuTTT(model, opt = {}) {
   const readState = async () => {
     const enc = device.createCommandEncoder(); enc.copyBufferToBuffer(bS, 0, bSR, 0, 4 * DH * 4); device.queue.submit([enc.finish()]);
     await bSR.mapAsync(GPUMapMode.READ); const s = new Float32Array(bSR.getMappedRange().slice(0)); bSR.unmap();
-    const rec = Int32Array.from({ length: S }, (_, i) => (tail[S - 1 - i] === NONE ? -1 : tail[S - 1 - i])), hist = new Float32Array(S * d), E = model.P.E.v;
+    const rec = Int32Array.from([...tail].reverse(), (x) => (x === NONE ? -1 : x)), hist = new Float32Array(S * d), E = model.P.E.v;
     for (let i = 0; i < S; i++) if (rec[i] >= 0) for (let j = 0; j < d; j++) hist[i * d + j] = E[rec[i] * d + j];
     return { M1: s.subarray(0, DH), M2: s.subarray(DH, 2 * DH), S1: s.subarray(2 * DH, 3 * DH), S2: s.subarray(3 * DH, 4 * DH), hist, filled: Math.min(S, seen), recent: rec };
   };
   const writeState = (st) => {
     const s = new Float32Array(4 * DH); s.set(st.M1, 0); s.set(st.M2, DH); s.set(st.S1, 2 * DH); s.set(st.S2, 3 * DH); device.queue.writeBuffer(bS, 0, s);
     const rec = st.recent || new Int32Array(S).fill(-1); seen = st.filled || 0;
-    tail = Uint32Array.from({ length: S }, (_, i) => (rec[S - 1 - i] >= 0 ? rec[S - 1 - i] : NONE));
+    tail = Uint32Array.from([...rec].reverse(), (x) => (x >= 0 ? x : NONE));
   };
-  return { ok: true, run, reset, readState, writeState, maxN, device, shared, bytes: (4 * DH + S * d) * 4 };
+  const sizes = { P: bP.size, O: bO.size, S: bS.size, D: bD.size, T: bT.size, Pre: bPre.size, Z: bZ.size, Out: bOut.size, R: bR.size, SR: bSR.size };
+  return { ok: true, run, reset, readState, writeState, maxN, device, shared, sizes, bytes: (4 * DH + S * d) * 4 };
 }

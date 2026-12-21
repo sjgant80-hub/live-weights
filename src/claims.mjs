@@ -1,4 +1,4 @@
-// claims.mjs — the sealed claims (T1–T4 from round 1, T5 added for round 2, T6 for round 3), each a verdict worked out from the recorded run (data/run.json) and nothing else.
+// claims.mjs — the sealed claims (T1–T4 from round 1, T5 added for round 2, T6 for round 3, T7 for round 4), each a verdict worked out from the recorded run (data/run.json) and nothing else.
 // The bars are written here and in CLAIMS.md BEFORE the sealed run, and frozen by the seal. A claim with no run behind it
 // is PENDING (pass: null). A claim that fails stays on the page, failed.
 //   CLAIMS                the claims: id, name, bar in words, and the test that rules on a run
@@ -15,7 +15,7 @@ const RUN = 'https://github.com/sjgant80-hub/live-weights/blob/main/data/run.jso
 const GATE = 'https://github.com/sjgant80-hub/live-weights/blob/main/data/deep-gate.json';
 
 // the bars (CLAIMS.md says the same in words)
-export const BARS = { growth: 500, needleLengths: [1024, 4096], needleRate: 0.5, needleTimes: 3, longLength: 16384, longerLength: 32768, beyond: [131072, 262144], recoverWithin: 12, recoverLevel: 0.8, overFrozen: 0.3, kernel: ['src/tape.mjs', 'src/ttt.mjs'] };
+export const BARS = { growth: 500, needleLengths: [1024, 4096], needleRate: 0.5, needleTimes: 3, longLength: 16384, longerLength: 32768, farLength: 262144, farRate: 0.8, beyond: [524288, 1048576], recoverWithin: 12, recoverLevel: 0.8, overFrozen: 0.3, kernel: ['src/tape.mjs', 'src/ttt.mjs'] };
 
 const rowAt = (run, L) => (get(run, 'needle', 'lengths') || []).find((r) => get(r, 'L') === L);
 const rate = (r, k) => (r && num(r[k]) && r.n > 0 ? r[k] / r.n : null);
@@ -30,11 +30,11 @@ function recovery(run, key = 'ttt') {
 }
 
 // T5 and T6: the needle at one long length, against the equal-memory KV-cache, with the baseline at least as large
-const longBar = (L) => `at haystacks of ${L.toLocaleString('en-GB')} tokens, with the baseline holding at least as many parameters and the same state memory, the TTT layer is right at least ${pc(BARS.needleRate)} of the time, and at least ${BARS.needleTimes}× the KV-cache's rate`;
-function longTest(run, L) {
+const longBar = (L, need = BARS.needleRate) => `at haystacks of ${L.toLocaleString('en-GB')} tokens, with the baseline holding at least as many parameters and the same state memory, the TTT layer is right at least ${pc(need)} of the time, and at least ${BARS.needleTimes}× the KV-cache's rate`;
+function longTest(run, L, need = BARS.needleRate) {
   const p = get(run, 'needle', 'params'), r = rowAt(run, L), t = rate(r, 'ttt'), k = rate(r, 'kvEqual');
   if (t === null || k === null) return { pass: false, result: `${L}: no row` };
-  return { pass: !!p && p.attn >= p.ttt && t >= BARS.needleRate && r.ttt >= BARS.needleTimes * r.kvEqual, result: `${L} tokens: TTT ${pc(t)} vs KV-cache ${pc(k)}${p ? ` · parameters ${p.ttt} vs ${p.attn}` : ''}` };
+  return { pass: !!p && p.attn >= p.ttt && t >= need && r.ttt >= BARS.needleTimes * r.kvEqual, result: `${L} tokens: TTT ${pc(t)} vs KV-cache ${pc(k)}${p ? ` · parameters ${p.ttt} vs ${p.attn}` : ''}` };
 }
 
 export const CLAIMS = [
@@ -69,6 +69,7 @@ export const CLAIMS = [
     } },
   { id: 'T5', name: 'The long needle: the TTT layer still finds it at 16,384 tokens', bar: longBar(BARS.longLength), test: (run) => longTest(run, BARS.longLength) },
   { id: 'T6', name: 'The longer needle: the TTT layer still finds it at 32,768 tokens', bar: longBar(BARS.longerLength), test: (run) => longTest(run, BARS.longerLength) },
+  { id: 'T7', name: 'The far needle: recall does not fade at 262,144 tokens', bar: longBar(BARS.farLength, BARS.farRate), test: (run) => longTest(run, BARS.farLength, BARS.farRate) },
 ];
 
 const whole = (run) => !!run && typeof run === 'object' && get(run, 'v') === 'live-weights-run/1';
@@ -91,6 +92,8 @@ export function receipts(run) {
   if (lg) out.push({ was: pc(rate(lg, 'kvEqual')), now: pc(rate(lg, 'ttt')), label: '<b>Needle found in 16,384 tokens</b>, same parameters, same memory: the KV-cache, then the TTT layer', red: v[4].pass === false, href: RUN, src: 'data/run.json' });
   const lr = rowAt(run, BARS.longerLength);
   if (lr) out.push({ was: pc(rate(lr, 'kvEqual')), now: pc(rate(lr, 'ttt')), label: '<b>Needle found in 32,768 tokens</b>, same parameters, same memory: the KV-cache, then the TTT layer', red: v[5].pass === false, href: RUN, src: 'data/run.json' });
+  const fr7 = rowAt(run, BARS.farLength);
+  if (fr7) out.push({ was: pc(rate(fr7, 'kvEqual')), now: pc(rate(fr7, 'ttt')), label: '<b>Needle found in 262,144 tokens</b>, same parameters, same memory: the KV-cache, then the TTT layer', red: v[6].pass === false, href: RUN, src: 'data/run.json' });
   const rc = recovery(run);
   if (rc) out.push({ was: '', now: rc.at === null ? 'never' : `${rc.at} pairs`, label: `<b>Back on a new rule</b>: pairs until the TTT layer is at ${pc(BARS.recoverLevel)} of its old accuracy. Frozen weights never are`, red: v[2].pass === false, href: RUN, src: 'data/run.json' });
   const g = get(run, 'gate');
@@ -103,8 +106,9 @@ export function measured(run) {
   const out = [];
   for (const L of [1024, 4096, 16384]) { const r = rowAt(run, L); if (r && num(r.kvFull)) out.push({ id: 'M', name: `The KV-cache with no memory limit, ${L.toLocaleString('en-GB')} tokens`, result: `right ${pc(rate(r, 'kvFull'))}, holding ${kb(2 * 4 * L * (get(run, 'needle', 'dModel') || 32))} of keys and values`, red: false }); }
   for (const L of BARS.beyond) { const big = rowAt(run, L); if (big) out.push({ id: 'M', name: `The needle at ${L.toLocaleString('en-GB')} tokens (beyond the claims)`, result: `TTT ${pc(rate(big, 'ttt'))} · equal-memory KV-cache ${pc(rate(big, 'kvEqual'))} · ${big.n} streams`, red: rate(big, 'ttt') < BARS.needleRate }); }
-  const ab = get(run, 'ablation'), abRow = ab && rowAt(run, ab.L);
-  if (ab && abRow && num(ab.n) && ab.n > 0 && num(ab.r2) && num(ab.short)) out.push({ id: 'M', name: `Ablation on the same ${ab.L.toLocaleString('en-GB')}-token streams: what the long training adds`, result: `round 2's weights ${pc(ab.r2 / ab.n)} · round 2's training continued for the same steps ${pc(ab.short / ab.n)} · with 2,000–8,000 tokens after the needle ${pc(rate(abRow, 'ttt'))}`, red: rate(abRow, 'ttt') <= ab.short / ab.n });
+  // the ablation: other trainings of the same layer on the SAME streams as one claimed row; red when the sealed model does not beat every one
+  const ab = get(run, 'ablation'), abRow = ab && rowAt(run, ab.L), arms = ab && Array.isArray(ab.arms) && ab.arms.every((a) => a && typeof a.label === 'string' && num(a.right)) ? ab.arms : null;
+  if (abRow && arms && num(ab.n) && ab.n > 0 && typeof ab.trained === 'string') out.push({ id: 'M', name: `Ablation on the same ${ab.L.toLocaleString('en-GB')}-token streams: what this round's training adds`, result: `${arms.map((a) => `${a.label} ${pc(a.right / ab.n)}`).join(' · ')} · ${ab.trained} ${pc(rate(abRow, 'ttt'))}`, red: arms.some((a) => rate(abRow, 'ttt') <= a.right / ab.n) });
   const fr = rowAt(run, 1024);
   if (fr) out.push({ id: 'M', name: 'Frozen weights on the needle (the inner step switched off)', result: `right ${pc(rate(fr, 'frozen'))} at 1,024 tokens; chance is ${pc(get(run, 'needle', 'chance'))}`, red: false });
   const t = get(run, 'text', 'bitsPerChar');

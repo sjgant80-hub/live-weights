@@ -35,7 +35,21 @@ Training seeds are `seed × 10^7 + step × batch + i`, all below 10^9; the seale
   **47 at 32,768**. The training draws for this round are numpy streams (default_rng(31)), not the sealed generator.
   Round 3's sealed run (seeds 4·10^9): 32,768 tokens **100%** (T6 pass), ablation on the same streams: round 2's weights
   30.5%, short 44.5%, long 100%; 131,072 tokens 89%, 262,144 tokens 56%. Secondary frozen check on round 2's own sealed
-  streams (seeds 3·10^9): 200/200 at 16,384 and 200/200 at 32,768 (round 2's weights: 106 and 56).
+  streams (seeds 3·10^9): 200/200 at 16,384 and 200/200 at 32,768 (round 2's weights: 106 and 56). Kept as
+  data/models/needle-ttt-r3.json. Measured beyond the claims in round 3's run: 131,072 tokens 89%, 262,144 tokens 56%.
+- **Round 5 (sealed in round 4)** · GPU (one rented RTX 3090), the cheap long-span gradient. Named cause, measured on round
+  3's weights first (512 streams at 262,144 tokens, by distance from needle to question, on the GPU): 128k-256k tokens
+  away 97/260 found; 64k-128k away 73/131 at 262,144 tokens but 97/121 at 131,072, so the needle is also WRITTEN weaker
+  after 130k+ filler tokens. Training had read at most 32,768 tokens before a needle and charged at most 8,000 after it.
+  Two arms from round 3's weights, 500 steps x batch 64, lr 1.5e-3, seed 41, side by side:
+  - **far** (the sealed model): a third of the steps write the pairs in a 64-token block inside a no-gradient read, after
+    0-262,144 filler tokens, then read 8,192-262,144 more, then take the gradient over a window of 256-4,096 filler
+    tokens and the question; a third are round 3's long haystacks; a third round 2's short ones; every prefix up to
+    262,144 tokens. The long reads replay a CUDA graph of the scan (equal to the eager scan to 0.0, checked on the pod).
+  - **control** (data/models/needle-ttt-control.json): round 3's arm continued, prefixes up to 32,768.
+  GPU monitor at 262,144 tokens (the pod's own streams): far 75% at step 100, 97.7% at 200-500; control 74%. On the pod,
+  far at 524,288 tokens 64% and at 1,048,576 35% (the misses: needles 256k-1M tokens before the question). Development
+  check in Node (seeds 1.5·10^9, 100 streams): far 100 at 4,096, 100 at 32,768, **99 at 262,144**.
 
 ## needle-attn, rules-attn (the KV-cache baseline)
 - **Round 1** · unit-normalised q and k like the TTT layer. Named cause of its 45%: with a fixed 1/√d scale its attention

@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>live-weights · the WebGPU kernel held to the gated kernel</title></head>
+<body>
+<script type="module">
+// The battery the WebGPU kernel (page/gpu.js) is gated on: every number it produces, held to the gated CPU kernel
+// (src/fused.mjs, Float32) token by token. window.__battery(gpuSource) evaluates a gpu.js source (the real one, or a mutant)
+// in its own scope and returns { ok, fails, worst, checks }. Used by test/gpu.test.mjs and scripts/wgsl-gate.mjs.
+import * as M from '/src/ttt.mjs';
+import * as F from '/src/fused.mjs';
+import * as K from '/src/tasks.mjs';
+const load = async (f) => M.fromJSON(await (await fetch(`/data/models/${f}.json`)).json());
+const models = { needle: await load('needle-ttt'), rules: await load('rules-ttt'), text: await load('text-ttt') };
+const sample = K.encode((await (await fetch('/data/sample.txt')).text()).slice(2000, 2600));
+// the needle stream is long enough for every chunk size in turn, a full 256-token chunk included
+const streams = { needle: [K.needle(901, 700).ids, K.needle(902, 120, { pairs: 2 }).ids], rules: [K.rules(903, 90, 45).ids, K.rules(904, 40, 10).ids], text: [sample.slice(0, 340), sample.slice(340, 600)] };
+const CHUNKS = [1, 37, 64, 129, 256];
+// untrained models of other widths (the arithmetic is the same whatever the weights): more threads than one SIMD wave, so a
+// missing barrier shows; and the exact edge of the shared-memory path (d = 57, h = 68 needs exactly 32,768 bytes as WebGPU
+// counts it; d = 33, h = 118 needs 32,864)
+const wide = { wide96: M.make('ttt', { V: K.NEEDLE_V, d: 32, h: 96, S: 2 }, 11), wide128: M.make('ttt', { V: K.NEEDLE_V, d: 64, h: 128, S: 2 }, 12), edge: M.make('ttt', { V: K.NEEDLE_V, d: 57, h: 68, S: 2 }, 13), over: M.make('ttt', { V: K.NEEDLE_V, d: 33, h: 118, S: 2 }, 14) };
+// a model whose sixteen value logits are exactly equal and the largest: the answer must be the first of them, as on the CPU
+const tied = (() => { const m = M.fromJSON(M.toJSON(models.needle)), { V, d } = m.cfg; for (let j = 48; j < 64; j++) { for (let i = 0; i < d; i++) m.P.H.v[i * V + j] = m.P.H.v[i * V + 48]; m.P.hb.v[j] = 50; } return m; })();
+const argmax = (x) => { let b = 0; for (let j = 1; j < x.length; j++) if (x[j] > x[b]) b = j; return b; };
+const ce = (lg, t) => { let mx = -Infinity; for (const x of lg) mx = Math.max(mx, x); let s = 0; for (const x of lg) s += Math.exp(x - mx); return Math.log(s) + mx - lg[t]; };
+
+// opt.first: stop at the first disagreement (the mutation gate: a mutant needs one to be caught)
+window.__battery = async (src, opt = {}) => {
+  const fails = []; let worst = 0, checks = 0;
+  const stop = () => { if (opt.first && fails.length) throw new Error('caught'); };
+  const near = (what, g, c, tol = 2e-3) => { checks++; const gap = Math.abs(g - c) / (1 + Math.abs(c)); if (!(gap <= tol)) fails.push(`${what}: gpu ${g} cpu ${c}`); else worst = Math.max(worst, gap); stop(); };
+  const same = (what, g, c) => { checks++; if (g !== c) fails.push(`${what}: gpu ${g} cpu ${c}`); stop(); };
+  // every device a battery makes is destroyed when it ends (hundreds of batteries run in one page); a lost device is reported
+  const devices = new Set(); let lost = null;
+  try { await body(); } catch (e) { if (!fails.length) fails.push(`threw: ${e && e.message}`); }
+  finally { for (const d of devices) { try { d.destroy(); } catch {} } }
+  return { ok: fails.length === 0, fails: fails.slice(0, 20), nFails: fails.length, worst, checks, lost };
+  async function body() {
+  const scope = (nav) => new Function('navigator', `${src}\nreturn { tttWGSL, packModel, makeGpuTTT, sharedBytes };`)(nav);
+  const G = scope(navigator);
+  // the edges: no WebGPU, no adapter, a model wider than the kernel, a run while a run is in flight
+  same('no WebGPU', (await scope({}).makeGpuTTT(models.needle)).why, 'this browser has no WebGPU');
+  same('no adapter', (await scope({ gpu: { requestAdapter: async () => null } }).makeGpuTTT(models.needle)).why, 'no GPU device');
+  same('too wide', (await G.makeGpuTTT({ ...models.needle, cfg: { ...models.needle.cfg, d: 257 } })).why, 'the model is wider than the kernel');
+  same('too wide h', (await G.makeGpuTTT({ ...models.needle, cfg: { ...models.needle.cfg, h: 257 } })).why, 'the model is wider than the kernel');
+  // one stream through the GPU in chunks against the CPU runner, every token's six numbers and the last token's logits
+  const lim = (await navigator.gpu.requestAdapter()).limits.maxComputeWorkgroupStorageSize;
+  const ceil16 = (b) => Math.max(16, Math.ceil(b / 16) * 16);
+  const sizes = (gpu, model, label) => { const { d, h, S, V } = model.cfg, DH = d * h, z = gpu.sizes, nP = G.packModel(model);
+    same(`${label} size S`, z.S, ceil16(4 * DH * 4)); same(`${label} size SR`, z.SR, ceil16(4 * DH * 4)); same(`${label} size P`, z.P, ceil16(nP.flat.byteLength)); same(`${label} size O`, z.O, ceil16(nP.offs.byteLength)); same(`${label} size D`, z.D, 32);
+    same(`${label} size T`, z.T, ceil16((2 * gpu.maxN + S - 1) * 4)); same(`${label} size Pre`, z.Pre, ceil16(gpu.maxN * (3 * d + 3) * 4)); same(`${label} size Z`, z.Z, ceil16(gpu.maxN * d * 4)); same(`${label} size Out`, z.Out, ceil16((6 * gpu.maxN + V) * 4)); same(`${label} size R`, z.R, z.Out); };
+  // chunks: the sizes in turn; nextsMode 'none' runs without next tokens (every answer is the model's best, not a loss)
+  const through = async (gpu, r, model, ids, label, unknownLast = true, chunks = CHUNKS, nextsMode = 'known', exactBest = false) => {
+    let at = 0, ci = 0;
+    while (at < ids.length) {
+      const n = Math.min(chunks[ci++ % chunks.length], ids.length - at), toks = ids.slice(at, at + n);
+      const nexts = nextsMode === 'none' ? toks.map(() => -1) : toks.map((_, i) => (at + i + 1 < ids.length ? ids[at + i + 1] : -1));
+      if (!unknownLast && nextsMode !== 'none') nexts[n - 1] = nexts[n - 1] >= 0 ? nexts[n - 1] : ids[0];
+      const g = nextsMode === 'none' ? await gpu.run(toks) : await gpu.run(toks, nexts);
+      same(`${label} n`, g.n, n);
+      for (let i = 0; i < n; i++) {
+        const lg = r.step(toks[i], true), o = g.out.subarray(6 * i, 6 * i + 6), nx = nexts[i], best = argmax(lg);
+        const sorted = [...lg].sort((a, b) => b - a), tie = !exactBest && sorted[0] - sorted[1] < 1e-4;
+        if (nx >= 0) { near(`${label}@${at + i} loss`, o[0], ce(lg, nx)); if (!tie) same(`${label}@${at + i} right`, o[1], best === nx ? 1 : 0); }
+        else { same(`${label}@${at + i} unknown`, o[0], -1); if (!tie) same(`${label}@${at + i} best`, o[1], best); }
+        const ttt = model.kind === 'ttt';
+        near(`${label}@${at + i} inner`, o[2], ttt ? r.loss : 0, 5e-3); near(`${label}@${at + i} eta`, o[3], ttt ? r.eta : 0, 1e-4);
+        near(`${label}@${at + i} alpha`, o[4], ttt ? r.alpha : 0, 1e-4); near(`${label}@${at + i} beta`, o[5], ttt ? r.beta : 0, 1e-4);
+        if (i === n - 1) for (let j = 0; j < lg.length; j++) near(`${label}@${at + i} logit ${j}`, g.logits[j], lg[j]);
+      }
+      at += n;
+    }
+  };
+  const state = async (gpu, r, label) => {
+    const g = await gpu.readState(), c = r.snapshot();
+    for (const k of ['M1', 'M2', 'S1', 'S2']) { same(`${label} ${k} size`, g[k].length, c[k].length); for (let i = 0; i < c[k].length; i += 7) near(`${label} ${k}[${i}]`, g[k][i], c[k][i], 2e-3); }
+    same(`${label} filled`, g.filled, c.filled); same(`${label} recent`, [...g.recent].join(), [...c.recent].join());
+    for (let i = 0; i < c.hist.length; i++) near(`${label} hist[${i}]`, g.hist[i], c.hist[i], 1e-6);
+  };
+  const all = [...Object.entries(models), ...Object.entries(wide).filter(([n]) => n !== 'over')];
+  for (const [name, model] of all) {
+    const ss = streams[name] || [streams.needle[0].slice(0, 400), streams.needle[1]], fits = G.sharedBytes(model.cfg) <= lim;
+    for (const shared of fits ? [true, false] : [false]) {
+      const label = `${name}/${shared ? 'shared' : 'storage'}`;
+      const gpu = await G.makeGpuTTT(model, { shared, chunk: 256 });
+      if (gpu.device && !devices.has(gpu.device)) { devices.add(gpu.device); gpu.device.lost.then((i) => { if (i.reason !== 'destroyed') lost = i.message || 'lost'; }); }
+      if (!gpu.ok) { fails.push(`${label}: ${gpu.why}`); stop(); continue; }
+      same(`${label} shared flag`, gpu.shared, shared); same(`${label} bytes`, gpu.bytes, (4 * model.cfg.d * model.cfg.h + model.cfg.S * model.cfg.d) * 4); same(`${label} maxN`, gpu.maxN, 256);
+      sizes(gpu, model, label);
+      let r = F.runner(model, { f32: true });
+      // one token, then the state: the history is only part filled
+      await through(gpu, r, model, ss[0].slice(0, 1), `${label} one`); await state(gpu, r, `${label} one`);
+      await through(gpu, r, model, ss[0].slice(1), label);
+      await state(gpu, r, label);
+      // no next tokens given at all: every answer is the model's best
+      await through(gpu, r, model, ss[1].slice(0, 40), `${label} nonext`, true, [40], 'none');
+      // a run while one is in flight is refused
+      const a = gpu.run([0], [-1]); let refused = false; try { await gpu.run([0], [-1]); } catch (e) { refused = e.message === 'busy'; } await a; r.step(0, true);
+      same(`${label} busy`, refused, true);
+      // write a state the CPU read from another stream, and carry on from it
+      // the state ends on token 0 (a real token, not 'none'); read it straight back, then carry on from it
+      const other = F.runner(model, { f32: true }); for (const t of [...ss[1].slice(0, 77), 3, 0]) other.step(t, false);
+      const snap = other.snapshot(); gpu.writeState(snap);
+      r = F.runner(model, { f32: true, from: snap });
+      await state(gpu, r, `${label} written`);
+      await through(gpu, r, model, ss[1].slice(77), `${label} from`, false);
+      await state(gpu, r, `${label} from`);
+      // reset: back to the start weights
+      gpu.reset(); r = F.runner(model, { f32: true });
+      await through(gpu, r, model, ss[1].slice(0, 70), `${label} reset`);
+      await state(gpu, r, `${label} reset`);
+      // the frozen layer: the inner step switched off
+      if (name === 'needle') {
+        const fz = { ...model, kind: 'frozen' }, gf = await G.makeGpuTTT(fz, { shared, chunk: 256 }); await through(gf, F.runner(fz, { f32: true }), fz, streams.needle[1], `${label} frozen`);
+        // exact ties: the first of the largest, as on the CPU (without next tokens, and with them)
+        const gt = await G.makeGpuTTT(tied, { shared, chunk: 256 }); await through(gt, F.runner(tied, { f32: true }), tied, streams.needle[1].slice(0, 60), `${label} tied`, true, [60], 'none', true);
+        gt.reset(); await through(gt, F.runner(tied, { f32: true }), tied, streams.needle[1].slice(0, 60), `${label} tied known`, true, [60], 'known', true);
+      }
+      if (fails.length > 40) break;
+    }
+  }
+  // the shared-memory size is exactly what the scan shader declares in workgroup memory, each variable rounded up to 16 bytes
+  for (const cfg of [{ d: 32, h: 32 }, { d: 32, h: 64 }, { d: 33, h: 118 }, { d: 57, h: 68 }, { d: 19, h: 202 }, { d: 64, h: 128 }, { d: 7, h: 5 }, { d: 1, h: 256 }, { d: 256, h: 1 }]) {
+    const code = G.tttWGSL({ ...cfg, S: 2, V: 65 }, true).scan; let b = 0; for (const m of code.matchAll(/var<workgroup> \w+: array<f32, (\d+)>/g)) b += Math.ceil(4 * +m[1] / 16) * 16;
+    same(`shared bytes ${cfg.d}x${cfg.h}`, G.sharedBytes(cfg), b);
+  }
+  // left to itself, the kernel uses workgroup memory exactly when the fast weights fit in it: either side of the edge
+  for (const k of ['edge', 'over']) { const a = await G.makeGpuTTT(wide[k]); same(`auto shared ${k}`, a.shared, G.sharedBytes(wide[k].cfg) <= lim); }
+  same('auto shared text', (await G.makeGpuTTT(models.text)).shared, G.sharedBytes(models.text.cfg) <= lim);
+  // the widest the kernel takes is 256, and a model it cannot compile is refused by name
+  for (const cfg of [{ V: 65, d: 256, h: 4, S: 1 }, { V: 65, d: 4, h: 256, S: 1 }]) same(`width 256 ${cfg.d}x${cfg.h}`, (await G.makeGpuTTT(M.make('ttt', cfg, 15))).ok, true);
+  same('no compile', (await G.makeGpuTTT({ ...models.needle, cfg: { ...models.needle.cfg, d: 0 } })).why, 'the prep kernel did not compile');
+  // one chunk of 2,048 tokens (the page's largest)
+  const big = await G.makeGpuTTT(models.needle, { chunk: 2048 }), bigIds = K.needle(905, 2046).ids;
+  same('big maxN', big.maxN, 2048); await through(big, F.runner(models.needle, { f32: true }), models.needle, bigIds, 'big', true, [2048]);
+  }
+};
+window.__ready = 1;
+</script>
+</body></html>

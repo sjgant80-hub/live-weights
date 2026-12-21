@@ -1,0 +1,26 @@
+step 0 loss 1.7993 acc 0.391 norm 3.712 far L 146618 11s
+step 25 loss 0.6966 acc 0.768 norm 0.330 far L 24644 161s
+step 50 loss 0.4042 acc 0.859 norm 0.032 short L 39 324s
+step 75 loss 0.3338 acc 0.876 norm 1.089 far L 34544 465s
+monitor 262144: 0.750
+step 100 loss 0.3455 acc 0.882 norm 1.483 long L 3562 644s
+step 125 loss 0.2256 acc 0.919 norm 0.071 short L 104 830s
+step 150 loss 0.2923 acc 0.898 norm 0.251 short L 327 994s
+step 175 loss 0.2036 acc 0.924 norm 0.069 short L 372 1103s
+monitor 262144: 0.977
+step 200 loss 0.2431 acc 0.913 norm 2.188 far L 165808 1260s
+step 225 loss 0.2086 acc 0.924 norm 0.558 long L 4045 1384s
+step 250 loss 0.2043 acc 0.928 norm 0.430 short L 60 1516s
+step 275 loss 0.1449 acc 0.947 norm 0.639 short L 430 1646s
+monitor 262144: 0.984
+step 300 loss 0.2180 acc 0.925 norm 1.724 short L 42 1846s
+step 325 loss 0.1547 acc 0.943 norm 0.025 long L 2173 1991s
+step 350 loss 0.1700 acc 0.930 norm 1.360 long L 5397 2150s
+step 375 loss 0.1322 acc 0.949 norm 0.888 long L 2151 2288s
+monitor 262144: 0.969
+step 400 loss 0.1282 acc 0.951 norm 0.882 short L 453 2439s
+step 425 loss 0.1520 acc 0.940 norm 0.037 short L 68 2518s
+step 450 loss 0.1162 acc 0.959 norm 0.028 long L 5341 2656s
+step 475 loss 0.1442 acc 0.942 norm 0.423 short L 116 2756s
+step 499 loss 0.1621 acc 0.936 norm 0.803 long L 7454 2923s
+monitor 262144: 0.977
