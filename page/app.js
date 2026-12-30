@@ -22,7 +22,7 @@ function render() {
   $('claimStack').innerHTML = S.verdicts.map((v) => `<div class="srow ${v.pass === false ? 'red' : v.pass === null ? 'gold' : ''}"><div class="d">${v.id}</div><div class="nm"><b>${esc(v.name)}</b><span>${esc(v.result)}</span><span>bar: ${esc(v.bar)}</span>${v.pass === true ? '<span class="tag cy">pass</span>' : v.pass === false ? '<span class="tag rd">fail · kept</span>' : SEALING}</div></div>`).join('')
     + CLAIMS.measured(DATA.run).map((m) => `<div class="srow ${m.red ? 'red' : ''}"><div class="d">${esc(m.id)}</div><div class="nm"><b>${esc(m.name)}</b><span>${esc(m.result)}</span><span class="tag ${m.red ? 'rd' : 'off'}">${m.red ? 'red · kept' : 'measured'}</span></div></div>`).join('');
   const n = (p) => S.verdicts.filter((v) => v.pass === p).length;
-  $('facet').innerHTML = DATA.run ? `${n(true)} sealed claims passed · ${n(false)} failed and kept · point at a face` : 'Sealing now · the gold faces are its claims';
+  $('facet').innerHTML = DATA.run ? 'Each lit face is a tested claim · point at one' : 'Sealing now · the gold faces are its claims';
   $('runTables').innerHTML = CLAIMS.tables(DATA.run);
   $('traceEta').innerHTML = esc(CLAIMS.trace(DATA.run));
   if (S.crystal) S.crystal.setFaces(Array.from({ length: 32 }, (_, i) => { const v = S.verdicts[i % S.verdicts.length]; return v ? (v.pass === true ? 1 : v.pass === false ? 3 : 2) : 0; }));

@@ -201,8 +201,9 @@ details.honest.wide{max-width:none}
   <div class="hero-shade"></div>
   <div class="wrap">
     <p class="eyebrow">AI Native Solutions · Live Weights</p>
-    <h1>Weights that <em>learn while they read.</em></h1>
-    <p class="sub">On every token, this layer takes a gradient step on its own hidden network. Its memory is the same 16 KB at token ten and at token a million. On your GPU, in this tab.</p>
+    <h1>AI memory that stays <em>16 KB, however much it reads.</em></h1>
+    <p class="sub">Normal AI hauls a growing memory back and forth. Here the memory is the network, and it learns as it reads. A million tokens takes the same room as ten, on your own graphics card.</p>
+    <div id="wins" style="display:flex;flex-wrap:wrap;gap:14px 36px;margin:20px 0 6px"><div style="max-width:260px"><b style="display:block;font-size:clamp(1.5rem,3.4vw,2.3rem);line-height:1.15">256 MB → 16 KB</b><span>memory at a million tokens</span></div><div style="max-width:260px"><b style="display:block;font-size:clamp(1.5rem,3.4vw,2.3rem);line-height:1.15">7.5% → 100%</b><span>buried fact found in 32,768 tokens, same memory</span></div></div>
     <div class="glass split" id="glass">
       <div class="row ctl">
         <label for="lvStream">Stream<select id="lvStream"><option value="needle">A haystack with one needle</option><option value="rules">A rule-set that changes</option></select></label>
@@ -220,7 +221,7 @@ details.honest.wide{max-width:none}
       <p class="out" id="lvOut" aria-live="polite">Press Start. Tokens stream into both models; the memory graph draws as they read.</p>
     </div>
   </div>
-  <p class="facet" id="facet" aria-live="polite">6 sealed claims passed · 1 failed and kept · point at a face</p>
+  <p class="facet" id="facet" aria-live="polite">Each lit face is a tested claim · point at one</p>
 </header>
 <main id="main">
 
@@ -1642,7 +1643,7 @@ function render() {
   $('claimStack').innerHTML = S.verdicts.map((v) => `<div class="srow ${v.pass === false ? 'red' : v.pass === null ? 'gold' : ''}"><div class="d">${v.id}</div><div class="nm"><b>${esc(v.name)}</b><span>${esc(v.result)}</span><span>bar: ${esc(v.bar)}</span>${v.pass === true ? '<span class="tag cy">pass</span>' : v.pass === false ? '<span class="tag rd">fail · kept</span>' : SEALING}</div></div>`).join('')
     + CLAIMS.measured(DATA.run).map((m) => `<div class="srow ${m.red ? 'red' : ''}"><div class="d">${esc(m.id)}</div><div class="nm"><b>${esc(m.name)}</b><span>${esc(m.result)}</span><span class="tag ${m.red ? 'rd' : 'off'}">${m.red ? 'red · kept' : 'measured'}</span></div></div>`).join('');
   const n = (p) => S.verdicts.filter((v) => v.pass === p).length;
-  $('facet').innerHTML = DATA.run ? `${n(true)} sealed claims passed · ${n(false)} failed and kept · point at a face` : 'Sealing now · the gold faces are its claims';
+  $('facet').innerHTML = DATA.run ? 'Each lit face is a tested claim · point at one' : 'Sealing now · the gold faces are its claims';
   $('runTables').innerHTML = CLAIMS.tables(DATA.run);
   $('traceEta').innerHTML = esc(CLAIMS.trace(DATA.run));
   if (S.crystal) S.crystal.setFaces(Array.from({ length: 32 }, (_, i) => { const v = S.verdicts[i % S.verdicts.length]; return v ? (v.pass === true ? 1 : v.pass === false ? 3 : 2) : 0; }));
@@ -1943,6 +1944,5 @@ const ready = (async () => {
 })();
 window.__build = { ready, S, OWN, render, rejudge, exportBundle, runnerFile, makeGpuTTT, FUSED, TTT, TASKS, DATA };
 </script>
-  <script type="module" src="kit/receipt.js"></script>
 </body>
 </html>
